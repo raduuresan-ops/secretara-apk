@@ -141,6 +141,39 @@ body.pc .app{max-width:900px}
 #ptr{position:fixed;top:6px;left:50%;transform:translate(-50%,-80px);z-index:150;background:var(--card);border:1px solid #3a4152;border-radius:20px;padding:8px 16px;font-size:13px;color:#cfd6e4;white-space:nowrap;pointer-events:none;box-shadow:0 4px 16px rgba(0,0,0,.5)}
 #ptr.anim{transition:transform .2s}
 body.native #ptr{top:42px}
+/* v5.8: rânduri compacte, bara „Anulează”, fereastra de adăugare / editare */
+[hidden]{display:none !important}
+#textBox{min-height:48px;field-sizing:content;max-height:45vh}
+#textBox:focus,#textBox:not(:placeholder-shown){min-height:90px}
+.toolRow{display:flex;gap:6px;align-items:center;margin-top:6px}
+.toolRow input{flex:1 1 60px;min-width:0;margin:0}
+.toolRow button{flex:0 0 auto;margin:0;padding:10px 9px;white-space:nowrap}
+.crow{padding:3px 3px 3px 8px;margin-top:4px}
+.chead{display:flex;align-items:center;gap:5px}
+.cmain{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px;cursor:pointer;min-height:38px}
+.cwhen{flex:0 0 40px;display:flex;flex-direction:column;font-size:11px;line-height:1.25;color:var(--muted)}
+.cwhen b{font-size:13px;color:#fff}
+.ctxt{flex:1 1 auto;min-width:0;font-size:14px;line-height:1.25;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.crow.open{outline:1px solid #3a4a6e}
+.crow.open .ctxt{display:block;font-weight:600;padding:5px 0}
+.cdet{padding:4px 5px 6px 0}
+.cbtn{flex:0 0 38px;height:38px;margin:0;padding:0;font-size:17px;line-height:1}
+.cbtn.ok{background:var(--ok);color:#06351a;font-weight:800}
+.cbtn.del{background:var(--bad)}
+.lfile{padding:9px 10px;margin-top:4px}
+#v-mem .dayHdr,#v-hist .dayHdr,#calList .dayHdr{margin-top:8px}
+#undoBar{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:160;display:flex;align-items:center;gap:10px;width:max-content;max-width:calc(100vw - 24px);background:#11141c;border:1px solid #4a5a94;border-radius:12px;padding:10px 12px;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.6)}
+body.native #undoBar{bottom:64px}
+#undoBar button{margin:0;flex:0 0 auto;background:var(--accent)}
+#sheet{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.7);overflow:auto;padding:12px}
+body.native #sheet{padding:48px 12px}
+.scard{max-width:560px;margin:0 auto;background:var(--card);border-radius:14px;padding:14px}
+.stype button{padding:10px 2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.srow{display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-top:8px}
+.srow button{margin:0;padding:12px;font-size:15px}
+.serr{color:#ff9b8f;margin:8px 0 0}
+body.noScroll{overflow:hidden}
 </style>
 </head>
 <body>
@@ -185,9 +218,9 @@ body.native #ptr{top:42px}
     <div id="dictSuggest"></div>
     <button id="btnAuto" class="primary wide">🪄 Salvează (automat)</button>
     <div class="saveRow">
-      <button id="btnSaveTask">📝 Ca sarcină</button>
-      <button id="btnSaveMemo">🔔 Ca memento</button>
-      <button id="btnSaveAlarm">⏰ Ca alarmă</button>
+      <button id="btnSaveTask">📝 Sarcină</button>
+      <button id="btnSaveMemo">🔔 Memento</button>
+      <button id="btnSaveAlarm">⏰ Alarmă</button>
     </div>
     <div id="lastMem"></div>
   </div>
@@ -203,9 +236,12 @@ body.native #ptr{top:42px}
 
   <!-- SARCINI -->
   <section class="card view" id="v-tasks" hidden>
-    <h2>📝 Sarcini de făcut</h2>
     <div class="chips" id="chips-tasks"></div>
-    <input id="searchBox" type="search" placeholder="🔎 Caută în sarcini și liste (unul sau mai multe cuvinte)…" />
+    <div class="toolRow">
+    <input id="searchBox" type="search" placeholder="🔎 Caută" />
+      <button class="primary" onclick="itemSheet('task')">➕ Sarcină</button>
+      <button class="primary" onclick="itemSheet('list')">➕ Listă</button>
+    </div>
     <div id="todoList"></div>
     <div class="row" id="exportRow" style="margin-top:10px;">
       <button onclick="exportCSV()">📊 Export Excel (CSV)</button>
@@ -215,15 +251,17 @@ body.native #ptr{top:42px}
 
   <!-- MEMENTO-URI -->
   <section class="card view" id="v-mem" hidden>
-    <h2>⏰ Memento-uri și alarme programate</h2>
     <div class="seg" id="memRangeSeg">
       <button data-r="7">📆 Următoarele 7 zile <span class="badge" id="mcWeek"></span></button>
       <button data-r="all">🗂️ Toate <span class="badge" id="mcAll"></span></button>
     </div>
     <div class="chips" id="chips-mem"></div>
-    <input id="memSearch" type="search" placeholder="🔎 Caută în memento-uri și alarme (în toate, nu doar 7 zile)…" />
+    <div class="toolRow">
+    <input id="memSearch" type="search" placeholder="🔎 Caută" />
+      <button class="primary" onclick="itemSheet('popup')">➕ Memento</button>
+      <button class="primary" onclick="itemSheet('alarm')">➕ Alarmă</button>
+    </div>
     <div id="memList"></div>
-    <p class="calHint" style="margin-top:12px;">Cele bifate ✔ Gata se mută în 📜 Istoric (Memento-uri / Alarme).</p>
   </section>
 
   <!-- CALENDAR -->
@@ -593,9 +631,9 @@ body.native #ptr{top:42px}
     <h3>💾 Butoanele de salvare</h3>
     <ul>
       <li><b>🪄 Salvează (automat)</b>: aplicația decide singură. Dacă textul are dată/oră sau cuvinte ca „alarmă”, „amintește-mi”, devine memento; altfel devine sarcină.</li>
-      <li><b>📝 Ca sarcină</b>: intră în lista de sarcini, fără alarmă.</li>
-      <li><b>🔔 Ca memento</b>: notificare la data și ora spuse.</li>
-      <li><b>⏰ Ca alarmă</b>: sună și vibrează la data și ora spuse.</li>
+      <li><b>📝 Sarcină</b>: intră în lista de sarcini, fără alarmă.</li>
+      <li><b>🔔 Memento</b>: notificare la data și ora spuse.</li>
+      <li><b>⏰ Alarmă</b>: sună și vibrează la data și ora spuse.</li>
       <li>Dacă spui ziua dar nu și ora (ex. „vineri alarmă plată factură”), se pune la <b>ora implicită 10:00</b> (o poți schimba din ⚙️ Setări).</li>
       <li>După salvare auzi un sunet scurt de confirmare și apar butoane rapide: <b>+10 min</b>, <b>+1 oră</b>, <b>Mâine</b>, schimbă alarmă ↔ memento, <b>Anulează</b>.</li>
       <li>Dacă nu se găsește data/ora, textul rămâne în căsuță și poți alege data din Calendar.</li>
@@ -1552,7 +1590,7 @@ let ptrBusy = false;
   document.addEventListener("touchstart", e => {
     y0 = null;
     if (ptrBusy || e.touches.length !== 1 || window.scrollY > 0) return;
-    if (e.target.closest && e.target.closest("textarea,select,#remAlert,#gate,#toasts")) return;
+    if (e.target.closest && e.target.closest("textarea,select,#sheet,#remAlert,#gate,#toasts")) return;
     y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0;
   }, { passive: true });
   document.addEventListener("touchmove", e => {
@@ -1579,7 +1617,10 @@ let ptrBusy = false;
     setTimeout(() => { hide(); ptrBusy = false; }, 900);
   };
 })();
-document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("click", () => openView(b.dataset.v)));
+document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("click", () => {
+  openView(b.dataset.v);
+  if (b.dataset.v !== "dict") window.scrollTo(0, byId("tabs").offsetTop); // v5.8: lista direct sus, încap mai multe pe ecran
+}));
 
 // ====================================================================
 //  Sarcini
@@ -1644,55 +1685,255 @@ function listToggle(key, id, i, on) {
   if (!x || !x.list || !x.list[i]) return;
   x.list[i].d = on; lsSet(key, l); refresh();
 }
-function listAddItem(key, id) {
-  const v = prompt("Element nou (poți scrie mai multe, despărțite prin virgulă):");
-  if (!v || !v.trim()) return;
-  const l = arr(lsGet(key, [])), x = l.find(y => y.id === id); if (!x) return;
-  x.list = (x.list || []).concat(splitItems(v).map(s => ({ t: s, d: false })));
-  lsSet(key, l); refresh();
+// ====================================================================
+//  v5.8: rânduri compacte (atingi rândul → detalii și toate butoanele), „Anulează” după ✓ / 🗑️,
+//  fereastra de adăugare / editare (în afara listelor: o sincronizare nu șterge ce scrii)
+// ====================================================================
+const rowOpen = new Set();
+function rowToggle(key) {
+  const was = rowOpen.has(key); rowOpen.clear(); if (!was) rowOpen.add(key);
+  renderView(curView);
+}
+// o: { key, rid, icon, text, when: [sus, jos], onDone, onDel, details: () => [noduri] }
+function compactRow(o) {
+  const open = rowOpen.has(o.key);
+  const box = el("div", { class: "item crow" + (open ? " open" : ""), ...(o.rid != null ? { "data-rid": String(o.rid) } : {}) });
+  const main = el("div", { class: "cmain", role: "button", tabindex: "0", "aria-expanded": String(open), onclick: () => rowToggle(o.key),
+    onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); rowToggle(o.key); } } }, [
+    ...(o.when ? [el("div", { class: "cwhen" }, [el("b", { text: o.when[1] }), el("span", { text: o.when[0] })])] : []),
+    el("div", { class: "ctxt", text: o.icon + " " + o.text })
+  ]);
+  box.append(el("div", { class: "chead" }, [main,
+    ...(o.onDone ? [el("button", { class: "cbtn ok", text: "✓", title: "Gata", "aria-label": "Gata: " + o.text, onclick: o.onDone })] : []),
+    ...(o.onDel ? [el("button", { class: "cbtn del", text: "🗑️", title: "Șterge", "aria-label": "Șterge: " + o.text, onclick: o.onDel })] : [])
+  ]));
+  if (open) box.append(el("div", { class: "cdet" }, o.details(box)));
+  return box;
+}
+// ---------- „↩ Anulează” 8 secunde după Gata / Șterge ----------
+const UNDO_KEYS = ["tasks", "history", "reminders", "remHistory"];
+let undoT = null;
+function barShow(text, fn) {
+  let bar = byId("undoBar");
+  if (!bar) { bar = el("div", { id: "undoBar" }); document.body.append(bar); }
+  bar.replaceChildren(el("span", { text }), ...(fn ? [el("button", { text: "↩ Anulează", onclick: () => { bar.hidden = true; fn(); } })] : []));
+  bar.hidden = false;
+  clearTimeout(undoT); undoT = setTimeout(() => { bar.hidden = true; }, fn ? 8000 : 5000);
+}
+function withUndo(label, fn) {
+  const before = {};
+  UNDO_KEYS.forEach(k => { before[k] = new Map(arr(lsGet(k, [])).map((x, i) => [x.id, { j: JSON.stringify(x), i }])); });
+  fn();
+  const ops = [];
+  UNDO_KEYS.forEach(k => {
+    const now = new Map(arr(lsGet(k, [])).map(x => [x.id, JSON.stringify(x)]));
+    before[k].forEach((b, id) => { if (now.get(id) !== b.j) ops.push({ k, id, j: b.j, i: b.i }); });
+    now.forEach((_, id) => { if (!before[k].has(id)) ops.push({ k, id, j: null }); });
+  });
+  refresh();
+  if (ops.length) barShow(label, () => {
+    UNDO_KEYS.forEach(k => {
+      const my = ops.filter(o => o.k === k).sort((a, b) => (a.i || 0) - (b.i || 0)); if (!my.length) return;
+      const ids = new Set(my.map(o => o.id)), l = arr(lsGet(k, [])).filter(x => !ids.has(x.id));
+      my.filter(o => o.j).forEach(o => {
+        const x = JSON.parse(o.j); l.splice(Math.min(o.i, l.length), 0, x);
+        if (k === "reminders") cancelNative(x).then(() => scheduleNative(x));
+      });
+      lsSet(k, l);
+    });
+    refresh();
+  });
+}
+const shortTxt = t => { t = String(t); return t.length > 32 ? t.slice(0, 31) + "…" : t; };
+// ---------- fereastra de adăugare / editare ----------
+const sheetIsOpen = () => { const s = byId("sheet"); return !!s && !s.hidden; };
+function sheetHide() { const s = byId("sheet"); if (s) { s.hidden = true; s.replaceChildren(); } document.body.classList.remove("noScroll"); }
+function sheetClose() { if (!sheetIsOpen()) return; sheetHide(); if (history.state && history.state.sheet) history.back(); }
+window.addEventListener("popstate", sheetHide); // butonul „înapoi” al telefonului închide fereastra
+const TYPE_LAB = { task: "📝 Sarcină", list: "📄 Listă", popup: "🔔 Memento", alarm: "⏰ Alarmă" };
+const isRemType = t => t === "popup" || t === "alarm";
+// elementele scrise de mână: câte unul pe rând (virgula rămâne în text: „lapte 1,5 l”)
+const listLines = s => String(s).split(/\n/).map(x => x.trim()).filter(Boolean);
+// item = null → adăugare; src = "task" | "rem"
+function itemSheet(type, item, src) {
+  const now = new Date(), isEdit = !!item, isList = isEdit && Array.isArray(item.list);
+  const allRem = remGet();
+  const special = isEdit && src === "rem" && (item.series || item.bday || item.grp || item.kwOf || allRem.some(x => x.series === item.id || x.kwOf === item.id));
+  const types = !isEdit ? ["task", "list", "popup", "alarm"] : isList ? ["list"] : special ? ["popup", "alarm"] : ["task", "list", "popup", "alarm"];
+  const inp = (t, v, a) => { const e = el("input", Object.assign({ type: t }, a || {})); e.value = v || ""; return e; };
+  const lab = (t, c) => el("label", { class: "lbl" }, [t, c]);
+  const seg = el("div", { class: "seg stype" });
+  const text = inp("text", isEdit ? item.text : "");
+  const lines = el("textarea", { placeholder: "câte un element pe rând, de ex.\npâine\nlapte 1,5 l\nouă" });
+  lines.value = isList ? item.list.map(x => x.t).join("\n") : "";
+  const d0 = isEdit && src === "rem" ? new Date(item.due) : new Date(Date.now() + 3600000);
+  if (!(isEdit && src === "rem")) d0.setMinutes(0, 0, 0);
+  const dt = inp("date", dkey(d0)), tm = inp("time", `${pad2(d0.getHours())}:${pad2(d0.getMinutes())}`);
+  const opt = (v, t) => el("option", { value: v, text: t });
+  const rp = el("select", {}, [opt("", "Fără repetare"), opt("daily", "🔁 Zilnic"), opt("weekly", "🔁 Săptămânal"), opt("monthly", "🔁 Lunar"), opt("yearly", "🔁 Anual")]);
+  rp.value = isEdit && src === "rem" ? item.repeat || "" : "";
+  if (isEdit && item.bday) rp.disabled = true;
+  const pr = el("select", {}, [opt("", "Normală"), opt("important", "🟡 Important"), opt("urgent", "🔴 Urgent")]);
+  pr.value = isEdit && src === "task" ? item.priority || "" : "";
+  const due0 = isEdit && src === "task" ? roDayMs(item.due) : 0;
+  const td = inp("date", due0 ? dkey(new Date(due0)) : "");
+  const fs = el("select"), fn = inp("text", "", { placeholder: "Numele folderului nou" });
+  const err = el("p", { class: "calHint serr", role: "alert" });
+  const pText = lab("Text", text), pLines = lab("Elemente (câte unul pe rând)", lines), pRep = lab("Repetare", rp);
+  const pDT = el("div", { class: "two" }, [lab("Data", dt), lab("Ora", tm)]);
+  const pTask = el("div", { class: "two" }, [lab("Prioritate", pr), lab("Termen (opțional)", td)]);
+  const kindOf = t => (isRemType(t) ? "mem" : "tasks");
+  let lastKind = null;
+  const fillFolders = () => {
+    const kind = kindOf(type); if (kind === lastKind) return;
+    const list = foldersFor(kind), cur = isEdit && item.cat != null ? folderById(item.cat) : null;
+    if (cur && !list.includes(cur) && !list.some(f => f.id === cur.id) && kind === (src === "rem" ? "mem" : "tasks")) list.push(cur);
+    fs.replaceChildren(...(isEdit ? [] : [opt("auto", "Automat (după cuvintele cheie)")]), opt("", "— fără folder —"),
+      ...list.map(f => opt(String(f.id), "📁 " + f.name)), opt("__new", "➕ Folder nou…"));
+    const sel = fSel[kind === "mem" ? "mem" : "tasks"];
+    const want = isEdit ? (cur ? String(cur.id) : "") : sel === "none" ? "" : sel ? String(sel) : "auto";
+    fs.value = [...fs.options].some(o => o.value === want) ? want : (isEdit ? "" : "auto");
+    fn.hidden = fs.value !== "__new"; lastKind = kind;
+  };
+  const upd = () => {
+    seg.replaceChildren(...types.map(t => el("button", { class: t === type ? "on" : "", text: TYPE_LAB[t], onclick: () => { type = t; upd(); } })));
+    pLines.hidden = type !== "list"; pDT.hidden = pRep.hidden = !isRemType(type); pTask.hidden = type !== "task";
+    text.placeholder = type === "list" ? "Numele listei, de ex. Lidl" : "Ce ai de făcut…";
+    fillFolders();
+  };
+  fs.addEventListener("change", () => { fn.hidden = fs.value !== "__new"; if (!fn.hidden) fn.focus(); });
+  let busy = false;
+  const save = async () => {
+    if (busy) return; err.textContent = "";
+    const v = text.value.trim(), kind = kindOf(type);
+    if (!v) { err.textContent = type === "list" ? "Scrie numele listei." : "Scrie textul."; text.focus(); return; }
+    if (fs.value === "__new" && !fn.value.trim()) { err.textContent = "Scrie numele folderului nou."; fn.focus(); return; }
+    let due = 0; const repeat = rp.value || null;
+    if (isRemType(type)) {
+      due = new Date(`${dt.value}T${tm.value}`).getTime();
+      if (!dt.value || !tm.value || isNaN(due)) { err.textContent = "Alege data și ora."; return; }
+      const same = isEdit && src === "rem" && dt.value === dkey(d0) && tm.value === `${pad2(d0.getHours())}:${pad2(d0.getMinutes())}`;
+      if (same) due = item.due;
+      else if (due <= Date.now() + 5000) {
+        if (repeat) due = nextOcc(due, repeat, Date.now()); else { err.textContent = "Data și ora au trecut deja. Alege un moment din viitor."; return; }
+      }
+    }
+    const key = src === "rem" ? "reminders" : "tasks";
+    if (isEdit && !arr(lsGet(key, [])).some(x => x.id === item.id)) { err.textContent = "Elementul nu mai există (a fost șters sau bifat între timp)."; return; }
+    if (isRemType(type) && !(isEdit && src === "rem")) {
+      const sims = remSimilar(v, due);
+      if (sims.length && !confirm("⚠️ Ai deja un memento asemănător:\n\n" + sims.slice(0, 3).map(r => `• ${fmtDT(r.due)} – ${r.text}`).join("\n") + "\n\nSalvez totuși?")) return;
+    }
+    busy = true;
+    try {
+      let cat = fs.value === "auto" ? undefined : fs.value === "" ? null : fs.value === "__new" ? folderEnsure(fn.value, kind).f.id : +fs.value;
+      let made, msg, view = kind;
+      if (isRemType(type)) {
+        if (isEdit && src === "rem") {
+          const l = remGet(), x = l.find(y => y.id === item.id), moved = x.due !== due || (x.repeat || null) !== repeat;
+          await cancelNative(x);
+          Object.assign(x, { text: v, type, due, cat, repeat }); if (moved) { x.fired = false; x.done = false; }
+          const l2 = remGet(), i = l2.findIndex(y => y.id === x.id); // lista proaspătă: poate s-a sincronizat ceva între timp
+          if (i >= 0) { l2[i] = x; remSet(l2); await scheduleNative(x); }
+          made = x; msg = `✅ Salvat: ${fmtDT(x.due)}`;
+        } else {
+          made = await createReminder(v, due, type, repeat, cat);
+          const kw = await kwApply(made);
+          if (isEdit) tasksSet(tasksGet().filter(t => t.id !== item.id));
+          msg = `✅ ${type === "alarm" ? "Alarmă" : "Memento"}: ${fmtDT(made.due)}` + (kw ? " · " + kwNote(kw) : "");
+          confirmFx(false);
+        }
+        if (made.bday) msg += " · 🎂";
+      } else {
+        view = "tasks";
+        if (cat === undefined) cat = autoCat(v, "tasks");
+        const old = isEdit && src === "task" ? tasksGet().find(t => t.id === item.id) : null;
+        const x = old ? { ...old, action: "edited" } : { id: uid(), date: now.toLocaleString("ro-RO"), day: now.toLocaleDateString("ro-RO"), time: now.toLocaleTimeString("ro-RO"), done: false, priority: "", due: "", action: "created" };
+        x.text = v; x.cat = cat;
+        if (type === "list") { // bifele rămân la elementele neschimbate
+          const pool = (old && old.list || []).slice();
+          x.list = listLines(lines.value).map(t => { const i = pool.findIndex(p => p.t === t); return { t, d: i >= 0 ? !!pool.splice(i, 1)[0].d : false }; });
+          listOpen.add(x.id);
+        } else { x.priority = pr.value; x.due = td.value ? new Date(td.value + "T00:00").toLocaleDateString("ro-RO") : ""; }
+        const l = tasksGet(), i = l.findIndex(t => t.id === x.id); if (i >= 0) l[i] = x; else l.unshift(x); tasksSet(l);
+        if (isEdit && src === "rem") { const r = remGet().find(y => y.id === item.id); if (r) { await cancelNative(r); remSet(remGet().filter(y => y.id !== item.id)); } }
+        made = x; const f = cat != null && folderById(cat);
+        msg = `✅ ${type === "list" ? "Listă" : "Sarcină"} salvată` + (f ? ` în 📁 ${f.name}` : "");
+      }
+      sheetClose();
+      const fv = view === "mem" ? "mem" : "tasks";
+      if (fSel[fv] && (fSel[fv] === "none" ? made.cat != null : fSel[fv] !== made.cat)) fSel[fv] = made.cat != null && folderById(made.cat) ? made.cat : "";
+      if (!isEdit || (src === "rem") !== isRemType(type)) openView(fv); else refresh();
+      renderBadges(); barShow(msg);
+    } catch (e) { err.textContent = "⚠️ " + errMsg(e); }
+    finally { busy = false; }
+  };
+  let s = byId("sheet"); if (!s) { s = el("div", { id: "sheet", role: "dialog", "aria-modal": "true" }); document.body.append(s); }
+  upd();
+  s.replaceChildren(el("div", { class: "scard" }, [
+    el("h2", { text: isEdit ? "✏️ Editează" : "➕ Adaugă" }), seg, pText, pLines, pDT, pRep, pTask,
+    lab("Unde (folder)", fs), fn, err,
+    el("div", { class: "srow" }, [el("button", { class: "doneBtn", text: "💾 Salvează", onclick: save }), el("button", { text: "Renunță", onclick: sheetClose })])
+  ]));
+  s.hidden = false; document.body.classList.add("noScroll");
+  if (!(history.state && history.state.sheet)) history.pushState({ sheet: 1 }, "");
+  text.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); type === "list" ? lines.focus() : save(); } });
+  if (!isEdit) text.focus();
+}
+// adăugare rapidă într-o listă deschisă (ce scrii rămâne și dacă lista se redesenează)
+const listDraft = new Map();
+function listQuickAdd(t) {
+  const i = el("input", { type: "text", placeholder: "Element nou…", "data-q": String(t.id) }); i.value = listDraft.get(t.id) || "";
+  const add = () => {
+    const v = i.value.trim(); if (!v) { i.focus(); return; }
+    const l = tasksGet(), x = l.find(y => y.id === t.id); if (!x) return;
+    x.list = (x.list || []).concat({ t: v, d: false }); listDraft.delete(t.id); tasksSet(l); refresh();
+    const n = document.querySelector(`[data-q="${t.id}"]`); if (n) n.focus();
+  };
+  i.addEventListener("input", () => listDraft.set(t.id, i.value));
+  i.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); add(); } });
+  return el("div", { class: "toolRow" }, [i, el("button", { class: "doneBtn", text: "➕", "aria-label": "Adaugă elementul", onclick: add })]);
 }
 // listele apar ca fișiere: doar numele; la atingere se deschid (lista nou făcută e deschisă)
 const listOpen = new Set();
+const taskDone = t => withUndo("✔ Gata: " + shortTxt(t.text), () => markDone(t.id));
+const taskDel = t => withUndo("🗑️ Șters: " + shortTxt(t.text), () => deleteTask(t.id));
 function listFileItem(t) {
-  const box = el("div", { class: "item lfile" + (listOpen.has(t.id) ? " open" : "") });
+  const open = listOpen.has(t.id);
+  const box = el("div", { class: "item lfile" + (open ? " open" : ""), "data-rid": String(t.id) });
   const doneN = t.list.filter(x => x.d).length;
-  const head = el("div", { class: "lhead", onclick: () => { listOpen.has(t.id) ? listOpen.delete(t.id) : listOpen.add(t.id); renderTasks(); } }, [
-    el("span", { class: "txt", text: (listOpen.has(t.id) ? "📂 " : "📄 ") + t.text }),
+  box.append(el("div", { class: "lhead", onclick: () => { open ? listOpen.delete(t.id) : listOpen.add(t.id); renderTasks(); } }, [
+    el("span", { class: "txt", text: (open ? "📂 " : "📄 ") + t.text }),
     el("span", { class: "lcount", text: `${doneN}/${t.list.length}` }),
     folderTag(t) || ""
-  ]);
-  box.append(head);
-  if (!listOpen.has(t.id)) return box;
+  ]));
+  if (!open) return box;
   box.append(
-    listView(t, "tasks", true),
+    listView(t, "tasks", true), listQuickAdd(t),
     el("small", { text: `${t.day} ${t.time}` }),
     el("div", { class: "row" }, [
-      el("button", { class: "doneBtn", text: "✔ Gata", onclick: () => markDone(t.id) }),
-      el("button", { text: "➕ Element", onclick: () => listAddItem("tasks", t.id) }),
-      el("button", { text: "✏️ Redenumește", onclick: () => editInline(box, t, "tasks") }),
-      el("button", { text: "📁", title: "Mută în subfolder", onclick: () => folderPicker(box, t, "tasks", "tasks") }),
+      el("button", { class: "doneBtn", text: "✔ Gata", onclick: () => taskDone(t) }),
+      el("button", { text: "✏️ Edit", onclick: () => itemSheet("list", t, "task") }),
+      el("button", { text: "📁 Mută", onclick: () => folderPicker(box, t, "tasks", "tasks") }),
       el("button", { text: "📤 Trimite", onclick: () => shareText(formatTask(t)) }),
-      el("button", { class: "deleteBtn", text: "Șterge", onclick: () => deleteTask(t.id) })
+      el("button", { class: "deleteBtn", text: "🗑️ Șterge", onclick: () => taskDel(t) })
     ]));
   return box;
 }
 function taskItem(t) {
   if (Array.isArray(t.list)) return listFileItem(t);
-  const box = el("div", { class: "item", "data-rid": String(t.id) });
-  const extra = (t.priority === "urgent" ? " 🔴" : t.priority === "important" ? " 🟡" : "") + (t.due ? ` 📅 ${t.due}` : "");
-  const isList = false;
-  box.append(
-    el("div", { class: "txt", text: t.text + extra }),
-    el("small", { text: `${t.day} ${t.time}` }, [folderTag(t) || ""]),
-    el("div", { class: "row" }, [
-      el("button", { class: "doneBtn", text: "✔ Gata", onclick: () => markDone(t.id) }),
-      isList ? el("button", { text: "➕ Element", onclick: () => listAddItem("tasks", t.id) }) : "",
-      el("button", { text: "✏️ Edit", onclick: () => editInline(box, t, "tasks") }),
-      el("button", { text: "📁", title: "Mută în subfolder", onclick: () => folderPicker(box, t, "tasks", "tasks") }),
-      el("button", { text: "📤 Trimite", onclick: () => shareText(formatTask(t)) }),
-      el("button", { class: "deleteBtn", text: "Șterge", onclick: () => deleteTask(t.id) })
-    ]));
-  return box;
+  const icon = t.priority === "urgent" ? "🔴" : t.priority === "important" ? "🟡" : "📝";
+  return compactRow({ key: "t" + t.id, rid: t.id, icon, text: t.text + (t.due ? ` 📅 ${t.due}` : ""),
+    onDone: () => taskDone(t), onDel: () => taskDel(t),
+    details: box => [
+      el("small", { text: `${t.day} ${t.time}` }, [folderTag(t) || ""]),
+      el("div", { class: "row" }, [
+        el("button", { class: "doneBtn", text: "✔ Gata", onclick: () => taskDone(t) }),
+        el("button", { text: "✏️ Edit", onclick: () => itemSheet("task", t, "task") }),
+        el("button", { text: "📁 Mută", onclick: () => folderPicker(box, t, "tasks", "tasks") }),
+        el("button", { text: "📤 Trimite", onclick: () => shareText(formatTask(t)) }),
+        el("button", { class: "deleteBtn", text: "🗑️ Șterge", onclick: () => taskDel(t) })
+      ])] });
 }
 // căutare după unul sau mai multe cuvinte (fără diacritice, în orice ordine; trebuie să apară toate)
 const searchWords = q => normEq(String(q || "").trim()).split(/\s+/).filter(Boolean);
@@ -1704,7 +1945,7 @@ function renderTasks() {
   renderChips("tasks", "tasks", every);
   const all = every.filter(t => inFolder(t, "tasks"));
   const shown = f.length ? all.filter(t => wordsMatch(f, String(t.text) + " " + (t.list || []).map(x => x.t).join(" "))) : all;
-  if (!all.length) list.append(hint("Nicio sarcină. Dictează ceva și apasă „📝 Ca sarcină”."));
+  if (!all.length) list.append(hint("Nicio sarcină. Dictează ceva și apasă „📝 Sarcină”."));
   else if (!shown.length) list.append(hint("Nimic găsit."));
   shown.forEach(t => list.append(taskItem(t)));
 }
@@ -1761,32 +2002,28 @@ const dayLabel = ms => new Date(ms).toLocaleDateString("ro-RO", { weekday: "long
 // zi din „19.11.2026” (format vechi al sarcinilor)
 function roDayMs(s) { const m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})/.exec(String(s || "")); return m ? new Date(+m[3], +m[2] - 1, +m[1]).getTime() : 0; }
 const taskDoneMs = h => h.doneAt || roDayMs(h.day) || h.id / 10;
+// Istoric: doar numele; la atingere apar detaliile și butoanele
 function taskHistItem(h) {
-  const box = el("div", { class: "item" });
-  box.append(
-    el("div", { class: "txt", text: "✔ " + (Array.isArray(h.list) ? "📋 " : "") + h.text }),
+  return compactRow({ key: "ht" + h.id, icon: Array.isArray(h.list) ? "📋" : "✔", text: h.text, details: box => [
     Array.isArray(h.list) ? listView(h, "history", false) : "",
     el("small", { text: `creată ${h.day} ${h.time}` + (h.doneAt ? ` · terminată ${fmtDT(h.doneAt)}` : "") }, [folderTag(h) || ""]),
     el("div", { class: "row" }, [
       el("button", { text: "↩ Readu", onclick: () => restoreTask(h.id) }),
       el("button", { text: "✏️ Edit", onclick: () => editInline(box, h, "history") }),
-      el("button", { text: "📁", title: "Mută în subfolder", onclick: () => folderPicker(box, h, "history", "tasks") }),
+      el("button", { text: "📁 Mută", onclick: () => folderPicker(box, h, "history", "tasks") }),
       el("button", { class: "deleteBtn", text: "🗑️ Șterge", onclick: () => deleteHistory(h.id) })
-    ]));
-  return box;
+    ])] });
 }
 function remHistItem(h) {
   const st = h.status === "expired" ? "⌛ a trecut (nebifat)" : "✔ făcut";
-  const box = el("div", { class: "item" });
-  box.append(
-    el("div", { class: "txt", text: (h.type === "alarm" ? "⏰ " : "🔔 ") + h.text }),
+  return compactRow({ key: "hr" + h.id, icon: h.type === "alarm" ? "⏰" : "🔔", text: h.text, details: box => [
     el("small", { text: `${fmtDT(h.due)} · ${st}` + (h.repeat ? " · " + REP_LABEL[h.repeat] : "") + (h.doneAt && h.status !== "expired" ? ` (${fmtDT(h.doneAt)})` : "") }, [folderTag(h) || ""]),
     el("div", { class: "row" }, [
       el("button", { text: "🔁 Reprogramează", onclick: () => remHistReuse(h) }),
-      el("button", { text: "📁", title: "Mută în subfolder", onclick: () => folderPicker(box, h, "remHistory", "mem") }),
+      el("button", { text: "✏️ Edit", onclick: () => editInline(box, h, "remHistory") }),
+      el("button", { text: "📁 Mută", onclick: () => folderPicker(box, h, "remHistory", "mem") }),
       el("button", { class: "deleteBtn", text: "🗑️ Șterge", onclick: () => remHistDelete(h.id) })
-    ]));
-  return box;
+    ])] });
 }
 function remHistReuse(h) {
   openView("cal");
@@ -2548,51 +2785,28 @@ function remDelete(id, withSeries) {
 }
 const REP_LABEL = { daily: "🔁 zilnic", weekly: "🔁 săptămânal", monthly: "🔁 lunar", yearly: "🔁 anual" };
 function reminderItem(r, seriesLeft) {
-  const box = el("div", { class: "item", "data-rid": String(r.id) });
-  const txt = el("div", { class: "txt", text: (r.bday ? "🎂 " : r.type === "alarm" ? "⏰ " : "🔔 ") + r.text });
-  const all = remGet();
+  const all = remGet(), d = new Date(r.due);
   const kids = r.series ? 0 : all.filter(x => x.series === r.id).length;
   const grpN = r.grp ? all.filter(x => x.grp === r.grp).length : 0;
   const info = (r.repeat ? " · " + REP_LABEL[r.repeat] : "") + (r.fired ? " · a sunat" : "") +
-    (seriesLeft > 1 ? ` · 📆 zilnic, încă ${seriesLeft - 1} zile până la termen` : "") + (kids ? ` · 📆 anunțat zilnic (${kids})` : "") +
+    (seriesLeft > 1 ? ` · 📆 încă ${seriesLeft - 1} anunțuri până la termen` : "") + (kids ? ` · 📆 anunțat înainte (${kids})` : "") +
     (grpN > 1 ? ` · 📆 program: ${grpN} rămase` : "");
-  box.append(txt,
-    el("small", { text: fmtDT(r.due) + info }, [folderTag(r) || ""]),
-    el("div", { class: "row" }, [
-      el("button", { class: "doneBtn", text: "✔ Gata", onclick: () => { remDone(r.id); refresh(); } }),
-      el("button", { text: "✏️ Edit", onclick: () => editReminder(r, box) }),
-      el("button", { text: "📆 Zilnic / ± zile", title: "Anunță-mă zilnic până la termen sau fă o copie", onclick: () => cloneUI(r, box) }),
-      ...(r.series ? [el("button", { text: "✖ Oprește seria", onclick: () => seriesStop(r.series) })] : []),
-      ...(grpN > 1 ? [el("button", { text: "✖ Tot programul", title: "Șterge toate datele din acest program", onclick: () => grpDelete(r.grp) })] : []),
-      el("button", { text: "📁", title: "Mută în subfolder", onclick: () => folderPicker(box, r, "reminders", "mem") }),
-      el("button", { class: "deleteBtn", text: "Șterge", onclick: () => remDelete(r.id) })
-    ]));
-  return box;
-}
-function editReminder(r, box) {
-  const d = new Date(r.due);
-  const t = el("input", { type: "text" }); t.value = r.text;
-  const dt = el("input", { type: "date" }); dt.value = dkey(d);
-  const tm = el("input", { type: "time" }); tm.value = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-  const ty = el("select", {}, [el("option", { value: "alarm", text: "⏰ Alarmă" }), el("option", { value: "popup", text: "🔔 Memento" })]); ty.value = r.type;
-  const rp = el("select", {}, [el("option", { value: "", text: "Fără repetare" }), el("option", { value: "daily", text: "🔁 Zilnic" }),
-    el("option", { value: "weekly", text: "🔁 Săptămânal" }), el("option", { value: "monthly", text: "🔁 Lunar" }), el("option", { value: "yearly", text: "🔁 Anual" })]); rp.value = r.repeat || "";
-  box.replaceChildren(
-    el("b", { text: "✏️ Editează memento" }), t, dt, tm, ty, rp,
-    el("div", { class: "row" }, [
-      el("button", { class: "doneBtn", text: "💾 Salvează", onclick: async () => {
-        const text = t.value.trim(); if (!text || !dt.value || !tm.value) return;
-        let due = new Date(`${dt.value}T${tm.value}`).getTime(); if (isNaN(due)) return;
-        const l = remGet(); const x = l.find(y => y.id === r.id); if (!x) return;
-        await cancelNative(x);
-        x.text = text; x.type = ty.value; x.repeat = rp.value || null; x.fired = false; x.done = false;
-        if (x.repeat && due <= Date.now()) due = nextOcc(due, x.repeat, Date.now());
-        x.due = due; remSet(l);
-        await scheduleNative(x);
-        refresh();
-      } }),
-      el("button", { text: "Anulează", onclick: refresh })
-    ]));
+  const done = () => withUndo("✔ Gata: " + shortTxt(r.text), () => remDone(r.id));
+  const del = () => withUndo("🗑️ Șters: " + shortTxt(r.text), () => remDelete(r.id));
+  return compactRow({ key: "r" + r.id, rid: r.id, icon: r.bday ? "🎂" : r.type === "alarm" ? "⏰" : "🔔", text: r.text,
+    when: [`${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}`, `${pad2(d.getHours())}:${pad2(d.getMinutes())}`],
+    onDone: done, onDel: del,
+    details: box => [
+      el("small", { text: fmtDT(r.due) + info }, [folderTag(r) || ""]),
+      el("div", { class: "row" }, [
+        el("button", { class: "doneBtn", text: "✔ Gata", onclick: done }),
+        el("button", { text: "✏️ Edit", onclick: () => itemSheet(r.type === "alarm" ? "alarm" : "popup", r, "rem") }),
+        el("button", { text: "📆 Zilnic / ± zile", title: "Anunță-mă zilnic până la termen sau fă o copie", onclick: () => cloneUI(r, box) }),
+        ...(r.series ? [el("button", { text: "✖ Oprește seria", onclick: () => seriesStop(r.series) })] : []),
+        ...(grpN > 1 ? [el("button", { text: "✖ Tot programul", title: "Șterge toate datele din acest program", onclick: () => grpDelete(r.grp) })] : []),
+        el("button", { text: "📁 Mută", onclick: () => folderPicker(box, r, "reminders", "mem") }),
+        el("button", { class: "deleteBtn", text: "🗑️ Șterge", onclick: del })
+      ])] });
 }
 // Memento: implicit doar ce urmează în 7 zile (plus ce a trecut și n-a fost bifat); restul la „Toate” sau în 📅 Calendar.
 // Căutarea caută mereu în toate.
@@ -2961,7 +3175,8 @@ function parseListPart(text) {
   const n = normEq(text);
   const vm = LIST_START.exec(n); if (!vm) return null;
   const vE = vm[0].length;
-  const lw = LIST_WORD.exec(n.slice(vE));
+  // v5.8: „în folderul Liste o listă …” – „Liste” e aici numele folderului, nu cuvântul „listă”
+  const lw = LIST_WORD.exec(n.slice(vE).replace(/(\b(?:in|la)\s+(?:folderul|subfolderul|dosarul|categoria)\s+)(list[a-z]*)/, (_, a, b) => a + "x".repeat(b.length)));
   if (!lw || lw.index > 90) return null;
   const lwS = vE + lw.index, lwE = lwS + lw[0].length;
   const tail = n.slice(lwE);
@@ -3631,7 +3846,7 @@ function renderSettings() {
   if (isNative) gcRenderCals(); else bkRender();
   syncRender(); syncEnsure();
 }
-const APP_VER = "v5.7 · 27.11.2026";
+const APP_VER = "v5.8 · 30.11.2026";
 async function sndChanged() {
   lsSetRaw("sndAlarm", byId("sndAlarm").value);
   lsSetRaw("sndLen", byId("sndLen").value);
@@ -3858,7 +4073,7 @@ function pcBarRender() {
   bar.append(el("div", { class: "item warnbox", style: "margin:0 0 12px" }, [
     el("div", { text: denied
       ? "🚫 Notificările Windows sunt blocate pentru Secretara, așa că memento-urile apar doar în pagină. Apasă pe iconița din stânga adresei (lacăt / setări) → Notificări → Permite, apoi reîncarcă pagina."
-      : "🔔 Ca memento-urile și alarmele să apară în colțul din dreapta jos al ecranului (ca la mailuri), chiar dacă lucrezi în alt program, permite notificările:" }),
+      : "🔔 Memento-urile și alarmele să apară în colțul din dreapta jos al ecranului (ca la mailuri), chiar dacă lucrezi în alt program, permite notificările:" }),
     denied ? "" : el("button", { class: "doneBtn", text: "🔔 Permite notificările Windows", onclick: pcNotifAsk })
   ]));
 }
@@ -4254,7 +4469,7 @@ function updBar(text, cls, btn) {
   const bar = byId("updBar"); if (!bar) return;
   bar.replaceChildren(el("div", { class: "item " + cls, style: "margin:0 0 12px" }, [el("div", { text }), btn || ""]));
 }
-const updIdle = () => Date.now() - updOpenAt < 45000 && !byId("textBox").value.trim() && !nListening && !webRec;
+const updIdle = () => Date.now() - updOpenAt < 45000 && !byId("textBox").value.trim() && !nListening && !webRec && !sheetIsOpen();
 async function updCheck(manual) {
   if (!isBuilt(PAGES_URL)) { if (manual) updMsg("Versiune de test: actualizările merg doar în versiunea construită pe GitHub."); return; }
   if (updBusy) return;
@@ -4652,7 +4867,7 @@ function bkTick() {
 const UI_PARTS = [
   ["tab:tasks", "📝 Tabul Sarcini"], ["tab:mem", "⏰ Tabul Memento"], ["tab:cal", "📅 Tabul Calendar"],
   ["tab:hist", "📜 Tabul Istoric"], ["tab:dict", "📖 Tabul Dicționar"],
-  ["mic", "🎤 Butonul de dictare (telefon)"], ["save", "Butoanele „Ca sarcină / Ca memento / Ca alarmă”"],
+  ["mic", "🎤 Butonul de dictare (telefon)"], ["save", "Butoanele „Sarcină / Memento / Alarmă”"],
   ["export", "Butoanele „Export Excel / Listă de printat”"], ["help", "❓ Butonul Ajutor"]
 ];
 function uiHidden() { try { const v = JSON.parse(localStorage.getItem("hideUi")); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
@@ -4725,6 +4940,16 @@ async function wipeLocalData() {
 //  La fiecare versiune nouă se adaugă un rând SUS în CHANGELOG.
 // ====================================================================
 const CHANGELOG = [
+  ["v5.8", "30.11.2026", [
+    "Butoanele de salvare se numesc acum 📝 Sarcină, 🔔 Memento și ⏰ Alarmă. Căsuța de text e mai mică până scrii în ea.",
+    "📝 Sarcini: butoane ➕ Sarcină și ➕ Listă. ⏰ Memento: ➕ Memento și ➕ Alarmă. Scrii de mână, alegi folderul (sau faci unul nou), data, ora, repetarea. Exemplu: Sarcini → 📁 Liste → ➕ Listă → „Lidl”, cu câte un element pe rând.",
+    "✏️ Edit schimbă tot: textul, data, ora, repetarea, folderul și tipul (sarcină ↔ memento ↔ alarmă). La liste poți modifica sau șterge elementele; într-o listă deschisă adaugi direct din rândul „Element nou…”.",
+    "Memento și Sarcini pe rânduri mici: text, data/ora, ✓ verde (Gata) și 🗑️ roșu (Șterge). Atingi rândul → apar toate detaliile și butoanele.",
+    "După Gata sau Șterge apare 8 secunde „↩ Anulează”.",
+    "📜 Istoric: doar numele; atingi → detalii și butoane.",
+    "Când atingi un tab, lista lui urcă sus pe ecran (dictarea e deasupra: tragi în jos până la ea).",
+    "Reparat: „pune în folderul Liste o listă cu numele …” făcea un folder greșit, „O”."
+  ]],
   ["v5.7", "27.11.2026", [
     "🔑 ⚙️ Setări → Cuvinte cheie: pentru cuvinte ca ITP, Rovinietă, Asigurare, RCA alegi când să fii anunțat în plus: înainte (−1/−2/−3/−5 zile, −1/−2/−3 săptămâni, −1 lună), zilnic în ultimele zile și/sau după termen (+1/+2/+3 zile, +1/+2 săptămâni), ca alarme sau memento-uri.",
     "Când dictezi sau scrii un memento / o alarmă cu un cuvânt cheie (ex. „pe 20 decembrie la 9 alarmă ITP Dacia”), anunțurile se pun singure; cardul de confirmare îți spune câte. Recunoaște și forme ca „ITP-ul”, „rovignetei”, „asigurarea”.",
