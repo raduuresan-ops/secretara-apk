@@ -486,6 +486,20 @@ body.noScroll{overflow:hidden}
       <button onclick="ttsInstall()">📥 Instalează / verifică vocea română</button>
       <p id="ttsInfo" class="calHint"></p>
       <p id="sndInfo" class="calHint"></p>
+      <b class="sub">📳 Când telefonul e pe Vibrate sau Silent</b>
+      <label class="lbl" for="quietAlarm">⏰ Alarmele</label>
+      <select id="quietAlarm" onchange="quietChanged()">
+        <option value="sound">🔊 Sună (la volumul alarmei) și vibrează</option>
+        <option value="vibrate">📳 Doar vibrează</option>
+        <option value="phone">📱 Ca telefonul (pe Vibrate vibrează, pe Silent nimic)</option>
+      </select>
+      <label class="lbl" for="quietMemo">🔔 Memento-urile</label>
+      <select id="quietMemo" onchange="quietChanged()">
+        <option value="sound">🔊 Sună (la volumul alarmei) și vibrează</option>
+        <option value="vibrate">📳 Doar vibrează</option>
+        <option value="phone">📱 Ca telefonul (pe Vibrate vibrează, pe Silent nimic)</option>
+      </select>
+      <p id="quietInfo" class="calHint">Pe General sună ca de obicei. Cele puse „doar iconiță” rămân fără sunet. Volumul e cel de alarmă (butoanele de volum → ⚙️ → Alarm).</p>
     </details>
 
     <details class="sgrp nativeOnly" data-g="dict">
@@ -2444,6 +2458,7 @@ async function syncNative() {
   for (const r of l.filter(x => !x.done && (x.repeat || x.due > Date.now() + 2000) && !pend.includes(x.nid))) await scheduleNative(r);
 }
 function onNotifAction(ev) {
+  stopQuietSound(); // v6.0: ai apăsat notificarea / Gata / Amână → se oprește sunetul
   try {
     const rid = ev && ev.notification && ev.notification.extra && ev.notification.extra.rid;
     const r = remGet().find(x => x.id === rid); if (!r) return;
@@ -3850,14 +3865,14 @@ function renderSettings() {
   byId("alarmsHere").value = alarmsHere();
   byId("dictMax").value = String(dictMaxMin()); byId("dictSil").value = String(dictSilSec());
   renderVis();
-  gaRender(); pushRender();
+  gaRender(); pushRender(); quietRender();
   byId("updAutoCb").checked = updAuto();
   const ulc = +localStorage.getItem("updLastCheck") || 0;
   if (ulc && !byId("updInfo").textContent) updMsg("Ultima verificare: " + new Date(ulc).toLocaleString("ro-RO"));
   if (isNative) gcRenderCals(); else bkRender();
   syncRender(); syncEnsure();
 }
-const APP_VER = "v5.9 · 12.12.2026";
+const APP_VER = "v6.0 · 12.12.2026";
 async function sndChanged() {
   lsSetRaw("sndAlarm", byId("sndAlarm").value);
   lsSetRaw("sndLen", byId("sndLen").value);
@@ -4207,9 +4222,22 @@ async function pushPrefs() {
   try {
     await ensureNative();
     for (const c of [alarmChannel(), memoChannel(), SILENT_CHANNEL]) await ensureChannel(c);
-    await PP.setPrefs({ on: true, mode: alarmsHere(), chAlarm: alarmChannel().id, chMemo: memoChannel().id, chSilent: SILENT_CHANNEL.id });
+    await PP.setPrefs({ on: true, mode: alarmsHere(), chAlarm: alarmChannel().id, chMemo: memoChannel().id, chSilent: SILENT_CHANNEL.id,
+      quietAlarm: quietVal("quietAlarm"), quietMemo: quietVal("quietMemo") });
   } catch (e) {}
 }
+// v6.0: ce face Planner când telefonul e pe Vibrate / Silent (sound / vibrate / phone), pe fiecare telefon
+function quietVal(k) { const v = localStorage.getItem(k); return v === "vibrate" || v === "phone" ? v : "sound"; }
+function quietRender() { ["quietAlarm", "quietMemo"].forEach(k => { const e = byId(k); if (e) e.value = quietVal(k); }); }
+async function quietChanged() {
+  localStorage.setItem("quietAlarm", byId("quietAlarm").value); localStorage.setItem("quietMemo", byId("quietMemo").value);
+  await pushPrefs();
+  const t = { sound: "sună", vibrate: "doar vibrează", phone: "fac ca telefonul" };
+  byId("quietInfo").textContent = PUSH() ? `✅ Salvat. Pe Vibrate / Silent: alarmele ${t[quietVal("quietAlarm")]}, memento-urile ${t[quietVal("quietMemo")]}.`
+    : "⚠️ Are nevoie de APK-ul nou (⚙️ Setări → 🔄 Actualizări).";
+}
+// oprește sunetul pornit de Planner pe Vibrate / Silent
+function stopQuietSound() { const PP = PUSH(); if (PP) { try { Promise.resolve(PP.stopSound()).catch(() => {}); } catch (e) {} } }
 async function pushRegister(manual) {
   const PP = PUSH();
   if (!PP || !SY || !SY.user || !SY.db) { pushRender(); return; }
@@ -5022,6 +5050,12 @@ async function wipeLocalData() {
 //  La fiecare versiune nouă se adaugă un rând SUS în CHANGELOG.
 // ====================================================================
 const CHANGELOG = [
+  ["v6.0", "12.12.2026", [
+    "📳 Pe Vibrate sau Silent, Planner pornește singur sunetul alarmei, la volumul de alarmă (ca aplicația Ceas). În v5.9 telefonul doar vibra: Android oprea sunetul notificării.",
+    "⚙️ Setări → 🔊 Sunete și voce → „Când telefonul e pe Vibrate sau Silent”: separat pentru alarme și memento-uri: 🔊 sună și vibrează / 📳 doar vibrează / 📱 ca telefonul.",
+    "Sunetul se oprește când apeși notificarea (sau Gata / Amână), când o ștergi din bară sau când deschizi Planner.",
+    "Cere o dată APK-ul nou."
+  ]],
   ["v5.9", "12.12.2026", [
     "📡 Sincronizare instant: un memento sau o alarmă pusă pe un telefon (sau pe PC) ajunge pe celălalt telefon în câteva secunde, chiar dacă Planner e închis acolo. La fel modificările și ștergerile. Starea și ultimele semnale: ⚙️ Setări → 🔔 Alarme și notificări → „📡 Sincronizare instant”.",
     "🔊 Alarmele și memento-urile sună și când telefonul e pe Silent sau Vibrate (la volumul alarmei, ca aplicația Ceas). Cele puse „doar iconiță” rămân fără sunet. „Do not disturb” le poate opri în continuare.",
@@ -5297,7 +5331,7 @@ document.addEventListener("visibilitychange", () => {
 });
 setTimeout(() => updCheck(false), 2500);
 setInterval(() => updCheck(false), 10 * 60000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { updOpenAt = Date.now(); remTick(); syncNative(); syncTouched(); updCheck(false); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { stopQuietSound(); updOpenAt = Date.now(); remTick(); syncNative(); syncTouched(); updCheck(false); } });
 // (v4.8: am scos avertizarea „Nu ai făcut backup de mai mult de 7 zile”: copia automată + sincronizarea prin cont protejează datele)
 if (isNative && waAgendaOn()) setTimeout(() => waAgendaLoad(false), 3000); // agenda telefonului, pentru comenzile WhatsApp
 </script>

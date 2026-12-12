@@ -267,6 +267,108 @@ else:
         if not (ok1 and ok2):
             print("::warning::Patch-ul pentru sunet pe Silent nu s-a aplicat complet (alta versiune a pluginului de notificari?)")
 
+# ---------- v6.0: pe Vibrate / Silent Planner porneste SINGUR sunetul, pe fluxul de alarma (ca aplicatiile de ceas) ----------
+# Pe S25 (Android 15) sunetul canalului e oprit pe Vibrate chiar daca e marcat ca alarma. Cand notificarea apare
+# (TimedNotificationPublisher), SecretaraQuiet verifica modul telefonului si setarea din Planner:
+#   sound   = canta sunetul canalului cu MediaPlayer pe fluxul de alarma (volumul alarmei) + vibreaza pe Silent
+#   vibrate = doar vibreaza (si pe Silent)          phone = cum e telefonul (Vibrate = vibreaza, Silent = nimic)
+# Canalele „doar iconita” (importanta < 3) nu sunt atinse. Sunetul se opreste la stergerea notificarii, la apasarea ei
+# sau cand deschizi Planner (PlannerPush.stopSound).
+lnd = list(pathlib.Path("node_modules/@capacitor/local-notifications/android").glob("**/TimedNotificationPublisher.java"))
+if not lnd:
+    print("::warning::Nu gasesc TimedNotificationPublisher.java - sunetul pe Vibrate NU e activat")
+else:
+    pdir = lnd[0].parent
+    (pdir / "SecretaraQuiet.java").write_text("""package com.capacitorjs.plugins.localnotifications;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.content.Context;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
+import android.media.RingtoneManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.PowerManager;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+
+public class SecretaraQuiet {
+    private static MediaPlayer mp;
+    private static PowerManager.WakeLock wl;
+
+    public static void onFire(Context ctx, Notification n) {
+        try {
+            if (Build.VERSION.SDK_INT < 26 || n == null || n.getChannelId() == null) return;
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            int mode = am.getRingerMode();
+            if (mode == AudioManager.RINGER_MODE_NORMAL) return; // pe General suna canalul, ca pana acum
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            NotificationChannel ch = nm.getNotificationChannel(n.getChannelId());
+            if (ch == null || ch.getImportance() < NotificationManager.IMPORTANCE_DEFAULT) return; // „doar iconita”
+            boolean alarm = n.getChannelId().startsWith("al");
+            String pref = ctx.getSharedPreferences("planner_push", Context.MODE_PRIVATE).getString(alarm ? "quietAlarm" : "quietMemo", "sound");
+            boolean silent = mode == AudioManager.RINGER_MODE_SILENT;
+            if ("phone".equals(pref)) return;
+            if ("vibrate".equals(pref)) { if (silent) vibrate(ctx); return; }
+            Uri u = ch.getSound();
+            if (u == null) u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+            play(ctx, u);
+            if (silent) vibrate(ctx); // pe Silent telefonul nu vibreaza singur
+        } catch (Exception e) { }
+    }
+
+    private static void play(Context ctx, Uri u) throws Exception {
+        stop();
+        mp = new MediaPlayer();
+        mp.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+        mp.setDataSource(ctx, u);
+        mp.setOnCompletionListener(x -> stop());
+        mp.setOnErrorListener((x, a, b) -> { stop(); return true; });
+        mp.prepare();
+        PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+        wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "planner:sunet");
+        wl.acquire(60 * 1000L);
+        mp.start();
+    }
+
+    private static void vibrate(Context ctx) {
+        try {
+            Vibrator v = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
+            if (v == null) return;
+            long[] p = { 0, 600, 300, 600, 300, 600, 300, 600 };
+            AudioAttributes aa = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build();
+            v.vibrate(VibrationEffect.createWaveform(p, -1), aa);
+        } catch (Exception e) { }
+    }
+
+    public static void stop() {
+        try { if (mp != null) { mp.stop(); mp.release(); } } catch (Exception e) { }
+        mp = null;
+        try { if (wl != null && wl.isHeld()) wl.release(); } catch (Exception e) { }
+        wl = null;
+    }
+}
+""", encoding="utf8")
+    t = lnd[0].read_text(encoding="utf8")
+    if "secretara-sunet" not in t:
+        a = "        notificationManager.notify(id, notification);"
+        ok = t.count(a) == 1
+        t = t.replace(a, a + "\n        SecretaraQuiet.onFire(context, notification); // secretara-sunet", 1)
+        lnd[0].write_text(t, encoding="utf8")
+        print("build_android.py: sunet pe Vibrate/Silent " + ("OK" if ok else "NEGASIT"))
+        if not ok:
+            print("::warning::Nu am putut lega sunetul pe Vibrate (alta versiune a pluginului de notificari?)")
+    dr = pdir / "NotificationDismissReceiver.java"
+    if dr.exists():
+        t = dr.read_text(encoding="utf8")
+        if "secretara-sunet" not in t:
+            a = "    public void onReceive(Context context, Intent intent) {"
+            t = t.replace(a, a + "\n        SecretaraQuiet.stop(); // secretara-sunet: notificarea stearsa = opresc sunetul", 1)
+            dr.write_text(t, encoding="utf8")
+
 if not EXTRAS:
     sys.exit(0)
 
@@ -583,12 +685,19 @@ public class PlannerPushPlugin extends Plugin {
     @PluginMethod
     public void setPrefs(PluginCall call) {
         SharedPreferences.Editor e = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
-        for (String k : new String[] { "mode", "chAlarm", "chMemo", "chSilent" }) {
+        for (String k : new String[] { "mode", "chAlarm", "chMemo", "chSilent", "quietAlarm", "quietMemo" }) {
             String v = call.getString(k);
             if (v != null) e.putString(k, v);
         }
         e.putBoolean("on", call.getBoolean("on", true));
         e.apply();
+        call.resolve();
+    }
+
+    // v6.0: opreste sunetul pornit pe Vibrate / Silent (Gata, Amana, deschiderea aplicatiei)
+    @PluginMethod
+    public void stopSound(PluginCall call) {
+        com.capacitorjs.plugins.localnotifications.SecretaraQuiet.stop();
         call.resolve();
     }
 

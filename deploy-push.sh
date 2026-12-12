@@ -15,6 +15,12 @@ PROJECT=secretara-58cb2
 echo "=== Planner: pornesc sincronizarea instant in proiectul $PROJECT ==="
 gcloud config set project "$PROJECT" >/dev/null 2>&1 || true
 
+# serviciile Google de care are nevoie o functie (prima data nu sunt pornite; firebase cere intai Cloud Billing API)
+echo "Pornesc serviciile Google necesare (prima data dureaza 1-2 minute)..."
+gcloud services enable cloudbilling.googleapis.com cloudfunctions.googleapis.com cloudbuild.googleapis.com \
+  artifactregistry.googleapis.com run.googleapis.com eventarc.googleapis.com pubsub.googleapis.com \
+  firestore.googleapis.com fcm.googleapis.com --project "$PROJECT" || echo "Atentie: nu am putut porni toate serviciile (merg mai departe)."
+
 # functia trebuie sa stea in aceeasi zona ca baza de date
 LOC=$(gcloud firestore databases describe --database='(default)' --project "$PROJECT" --format='value(locationId)' 2>/dev/null || true)
 case "$LOC" in
