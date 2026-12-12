@@ -70,6 +70,14 @@ if EXTRAS:
             '        </receiver>\n'
         )
         s = s.replace("</application>", rec + "    </application>", 1)
+    # v5.9: serviciul care primeste semnalul de pe server (sincronizare instant, chiar cu Planner inchis)
+    if "PlannerPushService" not in s:
+        svc = (
+            '        <service android:name=".PlannerPushService" android:exported="false">\n'
+            '            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>\n'
+            '        </service>\n'
+        )
+        s = s.replace("</application>", svc + "    </application>", 1)
 manifest.write_text(s, encoding="utf8")
 
 # ---------- semnatura FIXA: APK-ul se semneaza mereu cu debug.keystore din repo ----------
@@ -229,6 +237,35 @@ else:
         print("build_android.py: plugin voce - offline " + ("OK" if ok1 else "NEGASIT") + ", erori " + ("OK" if ok2 else "NEGASIT"))
         if not (ok1 and ok2):
             print("::warning::Patch-ul pluginului de voce nu s-a aplicat complet (alta versiune a pluginului?)")
+
+# ---------- v5.9: alarmele si memento-urile sa sune si pe Silent / Vibrate ----------
+# Pluginul @capacitor/local-notifications 7.x face canalele cu AudioAttributes.USAGE_NOTIFICATION: Android le opreste
+# sunetul pe Silent si pe Vibrate. Cu USAGE_ALARM sunetul merge pe fluxul de alarma (ca la aplicatia Ceas), la volumul alarmei.
+# Canalele fara sunet propriu (memento „sunetul telefonului”) primesc sunetul implicit al telefonului, tot pe fluxul de alarma.
+# Canalul „doar iconita” (importanta 2) ramane fara sunet. Setarile unui canal nu se mai pot schimba dupa creare,
+# de aceea index.html foloseste din v5.9 canale noi (alx_…, memx_…, memento_v2).
+ncm = list(pathlib.Path("node_modules/@capacitor/local-notifications/android").glob("**/NotificationChannelManager.java"))
+if not ncm:
+    print("::warning::Nu gasesc NotificationChannelManager.java - alarmele NU vor suna pe Silent")
+else:
+    t = ncm[0].read_text(encoding="utf8")
+    if "secretara-alarma" not in t:
+        a1 = ".setUsage(AudioAttributes.USAGE_NOTIFICATION)"
+        a2 = "            notificationManager.createNotificationChannel(notificationChannel);"
+        p2 = '''            // secretara-alarma: fara sunet propriu (dar cu importanta normala/mare) -> sunetul implicit, pe fluxul de alarma
+            if ((sound == null || sound.isEmpty()) && channel.getInteger(CHANNEL_IMPORTANCE) >= 3) {
+                notificationChannel.setSound(
+                    android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION),
+                    new AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).setUsage(AudioAttributes.USAGE_ALARM).build()
+                );
+            }
+''' + a2
+        ok1, ok2 = t.count(a1) == 1, t.count(a2) == 1
+        t = t.replace(a1, ".setUsage(AudioAttributes.USAGE_ALARM) /* secretara-alarma */", 1).replace(a2, p2, 1)
+        ncm[0].write_text(t, encoding="utf8")
+        print("build_android.py: sunet pe Silent - flux alarma " + ("OK" if ok1 else "NEGASIT") + ", sunet implicit " + ("OK" if ok2 else "NEGASIT"))
+        if not (ok1 and ok2):
+            print("::warning::Patch-ul pentru sunet pe Silent nu s-a aplicat complet (alta versiune a pluginului de notificari?)")
 
 if not EXTRAS:
     sys.exit(0)
@@ -462,6 +499,214 @@ public class OfflineSpeechPlugin extends Plugin {
 }
 """.replace("__PKG__", pkg), encoding="utf8")
 
+# ---------- v5.9: SINCRONIZARE INSTANT (Firebase Cloud Messaging) ----------
+# Serverul (functia plannerPush, pusa cu deploy-push.sh) trimite un semnal la fiecare memento / alarma schimbata.
+# PlannerPushService il primeste si cu Planner inchis si programeaza alarma prin ACELASI mecanism ca pluginul
+# local-notifications (NotificationStorage + LocalNotificationManager, ca la repornirea telefonului): aplicatia o vede
+# ca programata, o poate anula, iar dupa repornirea telefonului se reface singura.
+gsj = pathlib.Path("google-services.json")
+if gsj.exists():
+    (pathlib.Path("android/app") / "google-services.json").write_text(gsj.read_text(encoding="utf8"), encoding="utf8")
+    print("build_android.py: google-services.json copiat (sincronizare instant)")
+else:
+    print("::warning::Lipseste google-services.json in repo - sincronizarea instant NU va merge (vezi pasii din Planner → Ajutor → Noutati v5.9)")
+g = gradle.read_text(encoding="utf8")
+if "secretara-fcm" not in g:
+    if "com.google.gms.google-services" not in g:
+        g += "\n// secretara-fcm: configurarea Firebase (google-services.json)\ntry { if (file('google-services.json').text) { apply plugin: 'com.google.gms.google-services' } } catch (Exception e) { }\n"
+    g += ("\n// secretara-fcm: semnalul de pe server\ndependencies {\n"
+          "    implementation platform('com.google.firebase:firebase-bom:33.7.0')\n"
+          "    implementation 'com.google.firebase:firebase-messaging'\n}\n")
+    gradle.write_text(g, encoding="utf8")
+rootg = pathlib.Path("android/build.gradle")
+if rootg.exists():
+    rg = rootg.read_text(encoding="utf8")
+    if "com.google.gms:google-services" not in rg:
+        rg2 = re.sub(r"(classpath\s+['\"]com\.android\.tools\.build:gradle[^\n]*\n)", r"\1        classpath 'com.google.gms:google-services:4.4.2'\n", rg, count=1)
+        if rg2 == rg:
+            print("::warning::Nu am putut adauga google-services in android/build.gradle")
+        rootg.write_text(rg2, encoding="utf8")
+
+(src / "PlannerPushPlugin.java").write_text("""package __PKG__;
+
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Build;
+import androidx.core.app.NotificationManagerCompat;
+import com.capacitorjs.plugins.localnotifications.LocalNotification;
+import com.capacitorjs.plugins.localnotifications.LocalNotificationManager;
+import com.capacitorjs.plugins.localnotifications.NotificationStorage;
+import com.capacitorjs.plugins.localnotifications.TimedNotificationPublisher;
+import com.getcapacitor.CapConfig;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.google.firebase.messaging.FirebaseMessaging;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TimeZone;
+import org.json.JSONObject;
+
+@CapacitorPlugin(name = "PlannerPush")
+public class PlannerPushPlugin extends Plugin {
+    static final String PREFS = "planner_push";
+
+    // tokenul acestui telefon (aplicatia il trece in contul tau: users/{uid}/devices/{dev})
+    @PluginMethod
+    public void getToken(PluginCall call) {
+        try {
+            FirebaseMessaging.getInstance().getToken().addOnCompleteListener(t -> {
+                if (t.isSuccessful() && t.getResult() != null) {
+                    JSObject r = new JSObject();
+                    r.put("token", t.getResult());
+                    call.resolve(r);
+                } else {
+                    call.reject(t.getException() != null ? t.getException().getMessage() : "fara token");
+                }
+            });
+        } catch (Exception e) {
+            call.reject("Firebase nu e configurat (lipseste google-services.json?): " + e.getMessage());
+        }
+    }
+
+    // setarile acestui telefon, ca semnalul primit cu aplicatia inchisa sa foloseasca aceleasi canale ca aplicatia
+    @PluginMethod
+    public void setPrefs(PluginCall call) {
+        SharedPreferences.Editor e = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
+        for (String k : new String[] { "mode", "chAlarm", "chMemo", "chSilent" }) {
+            String v = call.getString(k);
+            if (v != null) e.putString(k, v);
+        }
+        e.putBoolean("on", call.getBoolean("on", true));
+        e.apply();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void getLog(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("log", getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("log", ""));
+        call.resolve(r);
+    }
+
+    static void log(Context ctx, String s) {
+        SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String line = new SimpleDateFormat("dd.MM HH:mm:ss", Locale.US).format(new Date()) + "  " + s;
+        String old = p.getString("log", "");
+        String all = line + (old.isEmpty() ? "" : "\\n" + old);
+        String[] parts = all.split("\\n");
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < Math.min(parts.length, 15); i++) b.append(i == 0 ? "" : "\\n").append(parts[i]);
+        p.edit().putString("log", b.toString()).apply();
+    }
+
+    // anuleaza o notificare programata de plugin (aceeasi cale ca LocalNotificationManager.cancel)
+    static void cancel(Context ctx, int id, boolean dismiss) {
+        Intent intent = new Intent(ctx, TimedNotificationPublisher.class);
+        int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0;
+        PendingIntent pi = PendingIntent.getBroadcast(ctx, id, intent, flags);
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (pi != null && am != null) am.cancel(pi);
+        new NotificationStorage(ctx).deleteNotification(Integer.toString(id));
+        if (dismiss) NotificationManagerCompat.from(ctx).cancel(id);
+    }
+
+    // semnalul de pe server: { k: "reminders", del: "0|1", nid, j: memento-ul ca JSON }
+    static void handle(Context ctx, Map<String, String> d) {
+        try {
+            if (!"reminders".equals(d.get("k"))) return;
+            SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            if (!p.getBoolean("on", false)) { log(ctx, "ignorat: deschide o data Planner pe acest telefon"); return; }
+            int nid = (int) Long.parseLong(d.get("nid"));
+            String j = d.get("j");
+            JSONObject r = (j == null || j.isEmpty() || "1".equals(d.get("del"))) ? null : new JSONObject(j);
+            if (r == null || r.optBoolean("done")) {
+                cancel(ctx, nid, true); cancel(ctx, nid + 1, true);
+                log(ctx, "sters / gata: " + nid);
+                return;
+            }
+            if (r.optBoolean("test")) return;
+            long due = r.optLong("due");
+            String repeat = r.isNull("repeat") ? null : r.optString("repeat", "");
+            if (repeat != null && repeat.isEmpty()) repeat = null;
+            String text = r.optString("text", "");
+            // a trecut deja: nu atingem notificarea (poate suna chiar acum pe acest telefon)
+            if (repeat == null && due <= System.currentTimeMillis() + 1500) { log(ctx, "trecut, ignorat: " + text); return; }
+            boolean alarm = "alarm".equals(r.optString("type"));
+            String mode = p.getString("mode", "all");
+            String eff = "all".equals(mode) ? "sound" : "memo".equals(mode) ? (alarm ? "silent" : "sound") : "silent".equals(mode) ? "silent" : "off";
+            cancel(ctx, nid, false);
+            if ("off".equals(eff)) { log(ctx, "pe acest telefon nu apare nimic: " + text); return; }
+            String ch = "silent".equals(eff) ? p.getString("chSilent", null) : alarm ? p.getString("chAlarm", null) : p.getString("chMemo", null);
+            JSObject n = new JSObject();
+            n.put("id", nid);
+            n.put("title", (repeat != null ? "\\uD83D\\uDD01 " : "") + (alarm ? "\\u23F0 Alarm\\u0103" : "\\uD83D\\uDD14 Memento"));
+            n.put("body", text);
+            if (ch != null) n.put("channelId", ch);
+            n.put("actionTypeId", "MEMENTO");
+            JSObject extra = new JSObject();
+            extra.put("rid", r.opt("id"));
+            n.put("extra", extra);
+            JSObject sch = new JSObject();
+            sch.put("allowWhileIdle", true);
+            if (repeat != null) {
+                Calendar c = Calendar.getInstance();
+                c.setTimeInMillis(due);
+                JSObject on = new JSObject();
+                on.put("hour", c.get(Calendar.HOUR_OF_DAY));
+                on.put("minute", c.get(Calendar.MINUTE));
+                if ("weekly".equals(repeat)) on.put("weekday", c.get(Calendar.DAY_OF_WEEK));
+                if ("monthly".equals(repeat)) on.put("day", c.get(Calendar.DAY_OF_MONTH));
+                if ("yearly".equals(repeat)) { on.put("month", c.get(Calendar.MONTH)); on.put("day", c.get(Calendar.DAY_OF_MONTH)); }
+                sch.put("on", on);
+            } else {
+                SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
+                f.setTimeZone(TimeZone.getTimeZone("UTC"));
+                sch.put("at", f.format(new Date(due)));
+            }
+            n.put("schedule", sch);
+            List<LocalNotification> list = new ArrayList<>();
+            list.add(LocalNotification.buildNotificationFromJSObject(n));
+            NotificationStorage storage = new NotificationStorage(ctx);
+            storage.appendNotifications(list);
+            new LocalNotificationManager(storage, null, ctx, CapConfig.loadDefault(ctx)).schedule(null, list);
+            log(ctx, "programat: " + text + " (" + new SimpleDateFormat("dd.MM HH:mm", Locale.US).format(new Date(due)) + ", " + eff + ")");
+        } catch (Exception e) {
+            log(ctx, "eroare: " + e);
+        }
+    }
+}
+""".replace("__PKG__", pkg), encoding="utf8")
+
+(src / "PlannerPushService.java").write_text("""package __PKG__;
+
+import com.google.firebase.messaging.FirebaseMessagingService;
+import com.google.firebase.messaging.RemoteMessage;
+
+// primeste semnalul de pe server (si cu Planner inchis)
+public class PlannerPushService extends FirebaseMessagingService {
+    @Override
+    public void onMessageReceived(RemoteMessage m) {
+        if (m.getData() != null && !m.getData().isEmpty()) PlannerPushPlugin.handle(getApplicationContext(), m.getData());
+    }
+
+    @Override
+    public void onNewToken(String token) {
+        PlannerPushPlugin.log(getApplicationContext(), "token nou (se trimite in cont la urmatoarea deschidere a aplicatiei)");
+    }
+}
+""".replace("__PKG__", pkg), encoding="utf8")
+
 # ---------- MainActivity: inregistreaza pluginul propriu ----------
 acts[0].write_text("""package __PKG__;
 
@@ -472,6 +717,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(OfflineSpeechPlugin.class);
+        registerPlugin(PlannerPushPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
@@ -516,4 +762,4 @@ for d in ("xml", "layout", "values", "drawable"):
     </shortcut>
 </shortcuts>
 '''.replace("__PKG__", pkg), encoding="utf8")
-print("build_android.py: widget, scurtatura si plugin OfflineSpeech adaugate (" + pkg + ")")
+print("build_android.py: widget, scurtatura, plugin OfflineSpeech si PlannerPush adaugate (" + pkg + ")")

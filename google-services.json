@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "93395183992",
+    "project_id": "secretara-58cb2",
+    "storage_bucket": "secretara-58cb2.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:93395183992:android:2d17f7c6b2ae97094ec08d",
+        "android_client_info": {
+          "package_name": "ro.secretara.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAD2Kcs8tMSQW5Gz6WlJ6EGv3NhprUItA0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

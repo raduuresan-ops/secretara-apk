@@ -356,6 +356,14 @@ body.noScroll{overflow:hidden}
       </select>
       <p id="alarmsInfo" class="calHint"></p>
       <div class="nativeOnly">
+        <b class="sub">📡 Sincronizare instant între telefoane</b>
+        <p class="calHint">Memento-urile și alarmele puse pe alt telefon sau pe PC ajung pe acest telefon în câteva secunde, chiar dacă Planner e închis. Alarmele sună și pe Silent / Vibrate (la volumul alarmei); cele puse „doar iconiță” rămân fără sunet. „Do not disturb” le poate opri în continuare.</p>
+        <p id="pushInfo" class="calHint"></p>
+        <button onclick="pushRegister(true)">🔄 Verifică</button>
+        <button onclick="pushShowLog()">🔎 Ultimele semnale primite</button>
+        <p id="pushLog" class="calHint" style="white-space:pre-wrap"></p>
+      </div>
+      <div class="nativeOnly">
         <button onclick="settingsCheck()">🔐 Verifică / cere permisiuni</button>
         <button onclick="testAlarm()">⏰ Test alarmă (peste 15 secunde)</button>
       </div>
@@ -2334,7 +2342,9 @@ async function exportList() {
 // ====================================================================
 //  Alarme native (notificări locale programate)
 // ====================================================================
-const CHANNEL_POP = "memento_v1"; // notificare normală (sunetul telefonului)
+// v5.9: canale noi (alx_ / memx_ / memento_v2): sunetul lor merge pe fluxul de alarmă și se aude și pe Silent / Vibrate
+// (patch în build_android.py); canalele vechi se șterg la prima pornire (migrateChannels)
+const CHANNEL_POP = "memento_v2"; // notificare normală (sunetul telefonului)
 // Sunetele sunt generate la build în res/raw de build_android.py (al_<sunet>_<secunde>.wav, mem_<sunet>.wav).
 // Android nu permite schimbarea sunetului unui canal existent, deci fiecare combinație are canalul ei.
 const SOUNDS = [["clasic", "Clasic (bip-bip)"], ["digital", "Digital (ceas)"], ["clopotel", "Clopoțel"], ["sirena", "Sirenă (urgent)"], ["bland", "Blând (crește treptat)"]];
@@ -2346,12 +2356,12 @@ const sndMemo = () => { const v = localStorage.getItem("sndMemo"); return MEMO_S
 const sndName = (list, id) => (list.find(s => s[0] === id) || ["", id])[1];
 function alarmChannel() {
   const s = sndAlarm(), n = sndLen();
-  return { id: `al_${s}_${n}`, name: `Alarme – ${sndName(SOUNDS, s)}, ${n}s`, sound: `al_${s}_${n}.wav`, alarm: true };
+  return { id: `alx_${s}_${n}`, name: `Alarme – ${sndName(SOUNDS, s)}, ${n}s`, sound: `al_${s}_${n}.wav`, alarm: true };
 }
 function memoChannel() {
   const s = sndMemo();
   if (s === "sistem") return { id: CHANNEL_POP, name: "Memento-uri", alarm: false };
-  return { id: "mem_" + s, name: "Memento-uri – " + sndName(MEMO_SOUNDS, s), sound: `mem_${s}.wav`, alarm: false };
+  return { id: "memx_" + s, name: "Memento-uri – " + sndName(MEMO_SOUNDS, s), sound: `mem_${s}.wav`, alarm: false };
 }
 const madeChannels = new Set();
 async function ensureChannel(c) {
@@ -2394,7 +2404,8 @@ async function scheduleNative(r, atOverride, nidOverride) {
       const on = { hour: d.getHours(), minute: d.getMinutes() };
       if (r.repeat === "weekly") on.weekday = d.getDay() + 1;
       if (r.repeat === "monthly") on.day = d.getDate();
-      if (r.repeat === "yearly") { on.month = d.getMonth() + 1; on.day = d.getDate(); } // v5.4: în fiecare an, aceeași dată
+      // v5.9: pluginul numără lunile de la 0 (ian = 0); înainte trimiteam luna de la 1 → anualele (zilele de naștere) sunau cu o lună mai târziu
+      if (r.repeat === "yearly") { on.month = d.getMonth(); on.day = d.getDate(); }
       schedule = { on, allowWhileIdle: true };
     } else schedule = { at: new Date(when), allowWhileIdle: true };
     const ch = mode === "silent" ? SILENT_CHANNEL : r.type === "alarm" ? alarmChannel() : memoChannel();
@@ -3839,14 +3850,14 @@ function renderSettings() {
   byId("alarmsHere").value = alarmsHere();
   byId("dictMax").value = String(dictMaxMin()); byId("dictSil").value = String(dictSilSec());
   renderVis();
-  gaRender();
+  gaRender(); pushRender();
   byId("updAutoCb").checked = updAuto();
   const ulc = +localStorage.getItem("updLastCheck") || 0;
   if (ulc && !byId("updInfo").textContent) updMsg("Ultima verificare: " + new Date(ulc).toLocaleString("ro-RO"));
   if (isNative) gcRenderCals(); else bkRender();
   syncRender(); syncEnsure();
 }
-const APP_VER = "v5.8 · 30.11.2026";
+const APP_VER = "v5.9 · 12.12.2026";
 async function sndChanged() {
   lsSetRaw("sndAlarm", byId("sndAlarm").value);
   lsSetRaw("sndLen", byId("sndLen").value);
@@ -3856,6 +3867,7 @@ async function sndChanged() {
     info.textContent = "⏳ Aplic noul sunet și pe alarmele deja programate…";
     await rescheduleAll();
   }
+  pushPrefs(); // v5.9: și semnalul instant folosește noul sunet
   info.textContent = "✅ Salvat. Alarmele noi (și cele programate) folosesc: " + sndName(SOUNDS, sndAlarm()) + ", " + sndLen() + " secunde.";
 }
 function confChanged() { lsSetRaw("confMode", byId("confMode").value); lsSetRaw("tts", ttsOn() ? "1" : "0"); confirmFx(false); }
@@ -4169,11 +4181,77 @@ async function alarmsHereChanged() {
     for (const r of remGet()) { if (!r.test) await cancelNative(r); }
     await syncNative();
     await gaSchedule(); // și atenționările pentru evenimentele Google
+    pushPrefs(); pushRegister(); // v5.9: și pentru semnalul instant
   }
   info.textContent = { all: "✅ Pe acest dispozitiv sună alarmele și memento-urile.",
     memo: "✅ Memento-urile sună; alarmele apar fără sunet, doar ca iconiță în bara de sus.",
     silent: "✅ Nimic nu sună; alarmele și memento-urile apar doar ca iconiță în bara de sus (o vezi când tragi bara în jos).",
     none: "✅ Nu apare nimic. Memento-urile și alarmele se văd doar în listă." }[alarmsHere()];
+}
+
+// ====================================================================
+//  v5.9: SINCRONIZARE INSTANT – semnal de pe server (funcția plannerPush, pusă cu deploy-push.sh din Cloud Shell)
+//  Telefonul își trece tokenul în cont (users/{uid}/devices/{dev}); la fiecare memento / alarmă schimbată pe alt
+//  dispozitiv, serverul îi trimite un semnal, iar partea nativă (PlannerPushPlugin) programează alarma chiar dacă
+//  Planner e închis, folosind canalele și setarea „Pe acest dispozitiv apar / sună” trimise aici (pushPrefs).
+// ====================================================================
+const PUSH = () => (isNative && CAP && CAP.isPluginAvailable && CAP.isPluginAvailable("PlannerPush") ? P("PlannerPush") : null);
+let pushState = "";
+function pushRender() {
+  const e = byId("pushInfo"); if (!e) return;
+  const ok = +localStorage.getItem("pushOk") || 0;
+  e.textContent = !PUSH() ? "⚠️ Are nevoie de APK-ul nou (⚙️ Setări → 🔄 Actualizări)." : pushState || (ok ? "✅ Pornită pe acest telefon (verificat " + new Date(ok).toLocaleString("ro-RO") + ")." : "⏳ Se pornește la conectarea în cont…");
+}
+async function pushPrefs() {
+  const PP = PUSH(); if (!PP) return;
+  try {
+    await ensureNative();
+    for (const c of [alarmChannel(), memoChannel(), SILENT_CHANNEL]) await ensureChannel(c);
+    await PP.setPrefs({ on: true, mode: alarmsHere(), chAlarm: alarmChannel().id, chMemo: memoChannel().id, chSilent: SILENT_CHANNEL.id });
+  } catch (e) {}
+}
+async function pushRegister(manual) {
+  const PP = PUSH();
+  if (!PP || !SY || !SY.user || !SY.db) { pushRender(); return; }
+  try {
+    if (manual) { pushState = "⏳ Verific…"; pushRender(); }
+    await pushPrefs();
+    const r = await PP.getToken();
+    if (!r || !r.token) throw new Error("telefonul nu a primit token");
+    await SY.db.collection("users").doc(SY.user.uid).collection("devices").doc(SY.dev)
+      .set({ token: r.token, platform: "android", t: Date.now(), build: myBuild(), mode: alarmsHere() });
+    localStorage.setItem("pushOk", String(Date.now())); pushState = "";
+  } catch (e) {
+    pushState = "⚠️ Nu e pornită: " + errMsg(e) + (/google-services|configurat/i.test(errMsg(e)) ? " (lipsește google-services.json din build)" : "");
+  }
+  pushRender();
+}
+async function pushShowLog() {
+  const PP = PUSH(), out = byId("pushLog"); if (!out) return;
+  if (!PP) { out.textContent = "Are nevoie de APK-ul nou."; return; }
+  try { const r = await PP.getLog(); out.textContent = r && r.log ? r.log : "Niciun semnal primit încă. Pune un memento de pe celălalt telefon și apasă din nou."; }
+  catch (e) { out.textContent = "⚠️ " + errMsg(e); }
+}
+// v5.9: prima pornire cu APK-ul nou: canale noi (sunet pe fluxul de alarmă) → reprogramăm tot și ștergem canalele vechi
+async function migrateChannels() {
+  if (!isNative || localStorage.getItem("chanV") === "2") return;
+  const LN = P("LocalNotifications"); if (!LN) return;
+  try {
+    await ensureNative();
+    await rescheduleAll();            // memento-urile și alarmele (și anualele, cu luna corectă)
+    try {                             // atenționările pentru evenimentele Google
+      const st = JSON.parse(localStorage.getItem("gaSched")) || {};
+      const ids = Object.values(st).map(w => ({ id: w.nid }));
+      if (ids.length) await LN.cancel({ notifications: ids });
+    } catch (e) {}
+    localStorage.removeItem("gaSched");
+    await gaSchedule();
+    try {
+      const l = await LN.listChannels();
+      for (const c of (l && l.channels) || []) if (/^(al_|mem_)/.test(c.id) || c.id === "memento_v1") await LN.deleteChannel({ id: c.id });
+    } catch (e) {}
+    localStorage.setItem("chanV", "2");
+  } catch (e) {}
 }
 
 // ====================================================================
@@ -4346,6 +4424,7 @@ function syncStart(user) {
   syncRender();
   if (!isNative && /Ca să vezi aceleași date/.test(byId("lastMem").textContent)) byId("lastMem").replaceChildren();
   syncListen();
+  setTimeout(() => pushRegister(), 2000); // v5.9: tokenul acestui telefon, pentru semnalul instant
 }
 function syncStop() {
   if (!SY) return;
@@ -4427,6 +4506,9 @@ async function syncLogout() {
   if (pend && !confirm(`⚠️ Ai ${pend} modificări care încă NU au ajuns pe server (probabil nu e internet). Dacă te deconectezi acum, se pierd. Continui totuși?`)) return;
   if (!confirm(`Te deconectezi de la contul ${SY.user.email}?\n\nDatele contului se șterg de pe acest dispozitiv (rămân în cont și le primești înapoi când te conectezi din nou). Apoi apare ecranul de conectare.`)) return;
   if (SY.unsub) { try { SY.unsub(); } catch (e) {} SY.unsub = null; }
+  // v5.9: acest telefon nu mai primește semnalele contului
+  try { await withTimeout(SY.db.collection("users").doc(SY.user.uid).collection("devices").doc(SY.dev).delete(), 4000); } catch (e) {}
+  localStorage.removeItem("pushOk");
   SY.user = null; SY.col = null; SY.ready = false; // din acest moment ștergerile locale nu mai pleacă spre server
   try { await SY.auth.signOut(); } catch (e) {}
   ["sync_uid", "sync_shadow", "sync_dirty", "sync_seen", "sync_last"].forEach(k => localStorage.removeItem(k));
@@ -4940,6 +5022,12 @@ async function wipeLocalData() {
 //  La fiecare versiune nouă se adaugă un rând SUS în CHANGELOG.
 // ====================================================================
 const CHANGELOG = [
+  ["v5.9", "12.12.2026", [
+    "📡 Sincronizare instant: un memento sau o alarmă pusă pe un telefon (sau pe PC) ajunge pe celălalt telefon în câteva secunde, chiar dacă Planner e închis acolo. La fel modificările și ștergerile. Starea și ultimele semnale: ⚙️ Setări → 🔔 Alarme și notificări → „📡 Sincronizare instant”.",
+    "🔊 Alarmele și memento-urile sună și când telefonul e pe Silent sau Vibrate (la volumul alarmei, ca aplicația Ceas). Cele puse „doar iconiță” rămân fără sunet. „Do not disturb” le poate opri în continuare.",
+    "🎂 Reparat: memento-urile anuale (zilele de naștere) erau programate în telefon cu o lună mai târziu. La prima pornire toate se reprogramează corect.",
+    "Cere o singură dată APK-ul nou (butonul „📲 Descarcă APK-ul nou”)."
+  ]],
   ["v5.8", "30.11.2026", [
     "Butoanele de salvare se numesc acum 📝 Sarcină, 🔔 Memento și ⏰ Alarmă. Căsuța de text e mai mică până scrii în ea.",
     "📝 Sarcini: butoane ➕ Sarcină și ➕ Listă. ⏰ Memento: ➕ Memento și ➕ Alarmă. Scrii de mână, alegi folderul (sau faci unul nou), data, ora, repetarea. Exemplu: Sarcini → 📁 Liste → ➕ Listă → „Lidl”, cu câte un element pe rând.",
@@ -5194,7 +5282,7 @@ openView(lastTab);
 renderBadges();
 window.scrollTo(0, 0);
 autoRestore();
-syncNative();
+migrateChannels().then(syncNative).then(pushPrefs); // v5.9: canale noi (prima pornire) + setările pentru semnalul instant
 remTick();
 setInterval(remTick, 1000);
 applyUi();
