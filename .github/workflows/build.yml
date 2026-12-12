@@ -30,7 +30,7 @@ jobs:
       # Daca e aceeasi ca pe telefon, update-ul se face singur din aplicatie; daca difera, aplicatia cere APK-ul nou.
       - name: Pregateste pagina (www)
         run: |
-          NATIVE=$(cat package.json build_android.py capacitor.config.json | sha256sum | cut -c1-8)
+          NATIVE=$(cat package.json build_android.py capacitor.config.json $(ls google-services.json 2>/dev/null) | sha256sum | cut -c1-8)
           echo "NATIVE=$NATIVE" >> "$GITHUB_ENV"
           OWNER=$(echo "${{ github.repository_owner }}" | tr 'A-Z' 'a-z')
           PAGES="https://$OWNER.github.io/${{ github.event.repository.name }}/"
@@ -95,7 +95,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Pregateste varianta PC si pachetul de update
         run: |
-          NATIVE=$(cat package.json build_android.py capacitor.config.json | sha256sum | cut -c1-8)
+          NATIVE=$(cat package.json build_android.py capacitor.config.json $(ls google-services.json 2>/dev/null) | sha256sum | cut -c1-8)
           OWNER=$(echo "${{ github.repository_owner }}" | tr 'A-Z' 'a-z')
           PAGES="https://$OWNER.github.io/${{ github.event.repository.name }}/"
           mkdir -p site/firebase site/update
