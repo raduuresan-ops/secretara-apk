@@ -573,6 +573,14 @@ body.noScroll{overflow:hidden}
       <p id="waInfo" class="calHint"></p>
     </details>
 
+    <details class="sgrp" data-g="ai">
+      <summary>🤖 Asistent AI (Muse)</summary>
+      <p class="calHint">Un asistent AI (de ex. <b>Muse</b> de la Meta) poate <b>citi</b> sarcinile, listele, memento-urile și alarmele tale și poate <b>adăuga</b> altele noi (ex. „pune-mi alarmă mâine la 7”). Alarmele puse de asistent ajung imediat pe telefon și sună. Asistentul <b>nu poate șterge și nu poate modifica</b> nimic din ce există și nu vede zilele de naștere.</p>
+      <p class="calHint">Cum îl conectezi: apeși „Generează cheie”, copiezi <b>adresa</b> și <b>cheia</b>, apoi îi spui asistentului că aplicația ta are API cu cheie (header <b>X-API-Key</b>) și îi dai adresa. Cheia o pui doar în linkul securizat pe care ți-l dă asistentul, <b>nu în chat</b>. Dacă nu mai vrei, apeși „Dezactivează”: cheia nu mai merge din acel moment.</p>
+      <div id="aiBox"></div>
+      <p id="aiInfo" class="calHint"></p>
+    </details>
+
     <details class="sgrp" data-g="sync">
       <summary>☁️ Sincronizare, actualizări și backup</summary>
       <b class="sub" style="margin-top:4px">☁️ Sincronizare</b>
@@ -3842,6 +3850,7 @@ function renderSettings() {
   renderKw();
   { const w = byId("weekendCb"); if (w) w.checked = weekendAskOn(); }
   renderWa();
+  aiRender();
   byId("setInfo").textContent = isNative
     ? "Rulezi ca aplicație Android: alarmele sunt programate în telefon și sună și cu aplicația închisă."
     : "💻 Varianta de calculator: memento-urile și alarmele apar fără sunet, ca mesaje în dreapta ecranului, cât timp Secretara e deschisă.";
@@ -3872,7 +3881,7 @@ function renderSettings() {
   if (isNative) gcRenderCals(); else bkRender();
   syncRender(); syncEnsure();
 }
-const APP_VER = "v6.0 · 12.12.2026";
+const APP_VER = "v6.1 · 14.12.2026";
 async function sndChanged() {
   lsSetRaw("sndAlarm", byId("sndAlarm").value);
   lsSetRaw("sndLen", byId("sndLen").value);
@@ -4253,6 +4262,68 @@ async function pushRegister(manual) {
     pushState = "⚠️ Nu e pornită: " + errMsg(e) + (/google-services|configurat/i.test(errMsg(e)) ? " (lipsește google-services.json din build)" : "");
   }
   pushRender();
+}
+// ====================================================================
+//  v6.1: Asistent AI (Muse) – cheie pentru funcția plannerApi de pe server (citire + adăugare)
+//  Cheia = uid + "." + 43 caractere aleatoare; în cont se ține doar amprenta ei (sha256), în users/{uid}/devices/_muse
+//  (fără „token”, deci semnalul instant o ignoră). Cheia întreagă se vede o singură dată, la generare.
+// ====================================================================
+const AI_URL = "https://europe-west3-secretara-58cb2.cloudfunctions.net/plannerApi";
+let aiNewKey = "", aiDoc = null;
+const aiRef = () => SY.db.collection("users").doc(SY.user.uid).collection("devices").doc("_muse");
+function aiCopy(text, what) {
+  const done = () => { byId("aiInfo").textContent = `📋 Am copiat ${what}.`; };
+  const old = () => { const t = el("textarea"); t.value = text; document.body.append(t); t.select(); try { document.execCommand("copy"); done(); } catch (e) {} t.remove(); };
+  try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, old); else old(); } catch (e) { old(); }
+}
+async function aiRender(reload) {
+  const box = byId("aiBox"); if (!box) return;
+  if (!SY || !SY.user) { box.replaceChildren(el("p", { class: "calHint", text: "Conectează-te întâi la cont (☁️ Sincronizare)." })); return; }
+  if (reload !== false) { try { const d = await withTimeout(aiRef().get(), 6000); aiDoc = d.exists ? d.data() : null; } catch (e) { aiDoc = aiDoc || null; } }
+  const on = !!(aiDoc && aiDoc.on);
+  const fmt = t => new Date(t).toLocaleString("ro-RO", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const kids = [
+    el("b", { class: "sub", text: "🌐 Adresa (API)" }),
+    el("div", { class: "row" }, [el("input", { value: AI_URL, readonly: true, style: "flex:1;min-width:0" }), el("button", { text: "📋 Copiază", onclick: () => aiCopy(AI_URL, "adresa") })])
+  ];
+  if (aiNewKey) kids.push(
+    el("b", { class: "sub", text: "🔑 Cheia (se vede doar acum)" }),
+    el("div", { class: "row" }, [el("input", { value: aiNewKey, readonly: true, style: "flex:1;min-width:0" }), el("button", { class: "doneBtn", text: "📋 Copiază", onclick: () => aiCopy(aiNewKey, "cheia") })]),
+    el("small", { text: "Pune cheia doar în linkul securizat al asistentului. După ce închizi aplicația nu se mai vede; dacă o pierzi, generezi alta." }));
+  kids.push(el("p", { class: "calHint", text: on
+    ? `✅ Cheie activă din ${fmt(aiDoc.made)}.` + (aiDoc.used ? ` Folosită ultima dată: ${fmt(aiDoc.used)} (${aiDoc.calls || 0} cereri).` : " Încă nefolosită.")
+    : "Nicio cheie activă: niciun asistent nu are acces." }));
+  kids.push(el("div", { class: "row" }, on
+    ? [el("button", { text: "🔄 Cheie nouă", onclick: aiGen }), el("button", { class: "deleteBtn", text: "⛔ Dezactivează", onclick: aiOff })]
+    : [el("button", { class: "doneBtn", text: "🔑 Generează cheie", onclick: aiGen })]));
+  box.replaceChildren(...kids);
+}
+async function aiGen() {
+  if (!SY || !SY.user) return;
+  if (aiDoc && aiDoc.on && !confirm("Faci o cheie nouă? Cea veche nu mai merge din acest moment (va trebui pusă cea nouă și în asistent).")) return;
+  try {
+    if (!(window.crypto && crypto.subtle)) throw new Error("telefonul nu are funcția de criptare");
+    const rnd = crypto.getRandomValues(new Uint8Array(32));
+    const sec = btoa(String.fromCharCode(...rnd)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const key = SY.user.uid + "." + sec;
+    const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
+    const hash = [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, "0")).join("");
+    aiDoc = { on: true, hash, made: Date.now(), calls: 0 };
+    await withTimeout(aiRef().set(aiDoc), 8000);
+    aiNewKey = key;
+    byId("aiInfo").textContent = "✅ Cheie nouă generată. Copiaz-o acum.";
+  } catch (e) { byId("aiInfo").textContent = "⚠️ Nu am putut genera cheia: " + syncErr(e) + " (e nevoie de internet)"; }
+  aiRender(false);
+}
+async function aiOff() {
+  if (!SY || !SY.user) return;
+  if (!confirm("Dezactivezi cheia? Asistentul nu mai poate citi sau adăuga nimic în Planner (până generezi alta).")) return;
+  try {
+    await withTimeout(aiRef().delete(), 8000);
+    aiDoc = null; aiNewKey = "";
+    byId("aiInfo").textContent = "⛔ Cheia e dezactivată.";
+  } catch (e) { byId("aiInfo").textContent = "⚠️ Nu am putut dezactiva: " + syncErr(e); }
+  aiRender(false);
 }
 async function pushShowLog() {
   const PP = PUSH(), out = byId("pushLog"); if (!out) return;
@@ -5050,6 +5121,11 @@ async function wipeLocalData() {
 //  La fiecare versiune nouă se adaugă un rând SUS în CHANGELOG.
 // ====================================================================
 const CHANGELOG = [
+  ["v6.1", "14.12.2026", [
+    "🤖 Setări → „Asistent AI (Muse)”: un asistent AI (ex. Muse de la Meta) poate citi sarcinile, listele, memento-urile și alarmele și poate adăuga altele noi. Alarmele puse de el ajung imediat pe telefon și sună.",
+    "Asistentul nu poate șterge și nu poate modifica nimic; nu vede zilele de naștere. Accesul se face cu o cheie generată în Planner, care se poate dezactiva oricând.",
+    "Fără APK nou. Pe server se pune o dată funcția nouă (scriptul din Cloud Shell, ca la v5.9)."
+  ]],
   ["v6.0", "12.12.2026", [
     "📳 Pe Vibrate sau Silent, Planner pornește singur sunetul alarmei, la volumul de alarmă (ca aplicația Ceas). În v5.9 telefonul doar vibra: Android oprea sunetul notificării.",
     "⚙️ Setări → 🔊 Sunete și voce → „Când telefonul e pe Vibrate sau Silent”: separat pentru alarme și memento-uri: 🔊 sună și vibrează / 📳 doar vibrează / 📱 ca telefonul.",
