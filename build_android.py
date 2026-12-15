@@ -253,7 +253,10 @@ else:
         a1 = ".setUsage(AudioAttributes.USAGE_NOTIFICATION)"
         a2 = "            notificationManager.createNotificationChannel(notificationChannel);"
         p2 = '''            // secretara-alarma: fara sunet propriu (dar cu importanta normala/mare) -> sunetul implicit, pe fluxul de alarma
-            if ((sound == null || sound.isEmpty()) && channel.getInteger(CHANNEL_IMPORTANCE) >= 3) {
+            // v6.3: canalele „vib_…” = doar vibratie, fara niciun sunet
+            boolean secretaraVib = String.valueOf(channel.getString("id")).startsWith("vib_");
+            if (secretaraVib) notificationChannel.setSound(null, null);
+            else if ((sound == null || sound.isEmpty()) && channel.getInteger(CHANNEL_IMPORTANCE) >= 3) {
                 notificationChannel.setSound(
                     android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION),
                     new AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).setUsage(AudioAttributes.USAGE_ALARM).build()
@@ -308,6 +311,8 @@ public class SecretaraQuiet {
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             NotificationChannel ch = nm.getNotificationChannel(n.getChannelId());
             if (ch == null || ch.getImportance() < NotificationManager.IMPORTANCE_DEFAULT) return; // „doar iconita”
+            // v6.3: „doar vibratie” - niciodata sunet; pe Silent telefonul nu vibreaza singur, deci vibram noi
+            if (n.getChannelId().startsWith("vib_")) { if (mode == AudioManager.RINGER_MODE_SILENT) vibrate(ctx); return; }
             boolean alarm = n.getChannelId().startsWith("al");
             String pref = ctx.getSharedPreferences("planner_push", Context.MODE_PRIVATE).getString(alarm ? "quietAlarm" : "quietMemo", "sound");
             boolean silent = mode == AudioManager.RINGER_MODE_SILENT;

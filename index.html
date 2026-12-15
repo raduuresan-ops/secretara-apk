@@ -351,6 +351,7 @@ body.noScroll{overflow:hidden}
       <select id="alarmsHere" onchange="alarmsHereChanged()">
         <option value="all">⏰ Alarmele și 🔔 memento-urile</option>
         <option value="memo">🔔 Memento-urile sună, alarmele doar iconiță</option>
+        <option value="vibrate">📳 Doar vibrează (fără sunet), alarmele și memento-urile</option>
         <option value="silent">🔕 Nimic nu sună, doar iconiță în bara de sus</option>
         <option value="none">🚫 Nimic (le văd doar în listă)</option>
       </select>
@@ -2393,16 +2394,31 @@ async function ensureChannel(c) {
     importance: c.alarm ? 5 : 4, visibility: 1, vibration: true, lights: !!c.alarm };
   if (c.sound) o.sound = c.sound;
   if (c.silent) { o.importance = 2; o.vibration = false; o.lights = false; o.description = "Alarme și memento-uri fără sunet: doar iconiță în bara de sus"; }
+  // v6.3: „doar vibrație” – importanță mare (apare sus și pe ceas, vibrează), fără sunet (build_android.py nu-i mai pune sunetul implicit)
+  if (c.vib) { o.importance = 4; o.vibration = true; o.lights = false; o.description = "Alarme și memento-uri fără sunet: doar vibrație (și pe ceas)"; }
   try { await LN.createChannel(o); madeChannels.add(c.id); } catch (e) {}
 }
 // canal fără sunet și fără vibrație: notificarea apare doar ca iconiță în bara de sus
 const SILENT_CHANNEL = { id: "silent_v1", name: "Fără sunet (doar iconiță)", alarm: false, silent: true };
+// v6.3: canal fără sunet, cu vibrație. Numele începe cu „vib_”: după el partea nativă știe să nu-i pună sunet.
+// ATENȚIE: un canal nu se mai poate schimba după creare → îl facem doar pe APK-ul v6.3+ (pe cel vechi ar primi sunetul implicit).
+const VIBRATE_CHANNEL = { id: "vib_v1", name: "Doar vibrație (fără sunet)", alarm: false, vib: true };
+let vibOkNow = localStorage.getItem("vibApk") === "1";
+async function vibApk() {
+  if (vibOkNow) return true;
+  if (!isNative || !isBuilt(NATIVE_HASH)) return false;
+  try { vibOkNow = (await updNative()) === NATIVE_HASH; } catch (e) {}
+  if (vibOkNow) localStorage.setItem("vibApk", "1"); // APK-ul nu se poate întoarce la o versiune mai veche
+  return vibOkNow;
+}
+const modeChannel = (mode, alarm) => mode === "silent" ? SILENT_CHANNEL : mode === "vibrate" ? VIBRATE_CHANNEL : alarm ? alarmChannel() : memoChannel();
 let nativeReady = false;
 async function ensureNative() {
   if (!isNative || nativeReady) return;
   const LN = P("LocalNotifications");
   if (!LN) { flash("⚠️ Pluginul de notificări nu e încărcat. Reinstalează aplicația."); return; }
   nativeReady = true;
+  await vibApk();
   await ensureChannel(alarmChannel());
   await ensureChannel(memoChannel());
   // v6.2: Android permite cel mult 3 butoane pe o notificare (apar și pe ceas) → cele 3 amânări;
@@ -2433,7 +2449,7 @@ async function scheduleNative(r, atOverride, nidOverride) {
       if (r.repeat === "yearly") { on.month = d.getMonth(); on.day = d.getDate(); }
       schedule = { on, allowWhileIdle: true };
     } else schedule = { at: new Date(when), allowWhileIdle: true };
-    const ch = mode === "silent" ? SILENT_CHANNEL : r.type === "alarm" ? alarmChannel() : memoChannel();
+    const ch = modeChannel(mode, r.type === "alarm");
     await ensureChannel(ch);
     await LN.schedule({ notifications: [{
       id: nidOverride || r.nid, title: (r.repeat ? "🔁 " : "") + (r.type === "alarm" ? "⏰ Alarmă" : "🔔 Memento"), body: r.text,
@@ -3887,7 +3903,7 @@ function renderSettings() {
   if (isNative) gcRenderCals(); else bkRender();
   syncRender(); syncEnsure();
 }
-const APP_VER = "v6.2 · 15.12.2026";
+const APP_VER = "v6.3 · 15.12.2026";
 async function sndChanged() {
   lsSetRaw("sndAlarm", byId("sndAlarm").value);
   lsSetRaw("sndLen", byId("sndLen").value);
@@ -4192,7 +4208,7 @@ function remTick() {
 // ====================================================================
 //  Pe acest telefon sună: toate / doar memento-urile / nimic
 // ====================================================================
-function alarmsHere() { const v = localStorage.getItem("alarmsHere"); return ["memo", "silent", "none"].includes(v) ? v : "all"; }
+function alarmsHere() { const v = localStorage.getItem("alarmsHere"); return ["memo", "vibrate", "silent", "none"].includes(v) ? v : "all"; }
 // cum apare un memento pe acest dispozitiv: "sound" = normal, "silent" = doar iconiță în bara de sus (fără sunet), "off" = deloc
 function notifMode(r) {
   if (!r) return "off";
@@ -4201,6 +4217,7 @@ function notifMode(r) {
   if (m === "all") return "sound";
   if (m === "memo") return r.type === "alarm" ? "silent" : "sound";
   if (m === "silent") return "silent";
+  if (m === "vibrate") return isNative && !vibOkNow ? "silent" : "vibrate"; // pe APK-ul vechi: doar iconiță (nu sunet)
   return "off";
 }
 // ecranul mare cu sunet (telefon) doar pentru „sound”; pe PC pop-up-ul (oricum fără sunet) apare dacă nu e „off”
@@ -4208,6 +4225,7 @@ function notifOk(r) { const m = notifMode(r); return isNative ? m === "sound" : 
 async function alarmsHereChanged() {
   localStorage.setItem("alarmsHere", byId("alarmsHere").value);
   const info = byId("alarmsInfo");
+  if (isNative) await vibApk();
   if (isNative) {
     info.textContent = "⏳ Aplic…";
     for (const r of remGet()) { if (!r.test) await cancelNative(r); }
@@ -4217,6 +4235,8 @@ async function alarmsHereChanged() {
   }
   info.textContent = { all: "✅ Pe acest dispozitiv sună alarmele și memento-urile.",
     memo: "✅ Memento-urile sună; alarmele apar fără sunet, doar ca iconiță în bara de sus.",
+    vibrate: isNative && !vibOkNow ? "⚠️ „Doar vibrează” are nevoie de APK-ul nou (⚙️ Setări → 🔄 Actualizări). Până îl instalezi, alarmele și memento-urile apar doar ca iconiță, fără sunet."
+      : "✅ Nimic nu sună; alarmele și memento-urile vibrează și apar sus pe ecran. Pe ceasul conectat apar și vibrează și acolo.",
     silent: "✅ Nimic nu sună; alarmele și memento-urile apar doar ca iconiță în bara de sus (o vezi când tragi bara în jos).",
     none: "✅ Nu apare nimic. Memento-urile și alarmele se văd doar în listă." }[alarmsHere()];
 }
@@ -4239,7 +4259,13 @@ async function pushPrefs() {
   try {
     await ensureNative();
     for (const c of [alarmChannel(), memoChannel(), SILENT_CHANNEL]) await ensureChannel(c);
-    await PP.setPrefs({ on: true, mode: alarmsHere(), chAlarm: alarmChannel().id, chMemo: memoChannel().id, chSilent: SILENT_CHANNEL.id,
+    // v6.3: „doar vibrează” = pentru partea nativă „toate”, dar pe canalul vib_ (fără sunet); pe APK-ul vechi = „doar iconiță”
+    let mode = alarmsHere(), chA = alarmChannel().id, chM = memoChannel().id;
+    if (mode === "vibrate") {
+      if (await vibApk()) { await ensureChannel(VIBRATE_CHANNEL); mode = "all"; chA = chM = VIBRATE_CHANNEL.id; }
+      else mode = "silent";
+    }
+    await PP.setPrefs({ on: true, mode, chAlarm: chA, chMemo: chM, chSilent: SILENT_CHANNEL.id,
       quietAlarm: quietVal("quietAlarm"), quietMemo: quietVal("quietMemo") });
   } catch (e) {}
 }
@@ -4905,6 +4931,7 @@ function gaEffMode() {
   const m = gaMode(), h = alarmsHere();
   if (m === "none" || h === "none") return "none";
   if (h === "silent") return "silent";
+  if (h === "vibrate") return isNative && !vibOkNow ? "silent" : "vibrate";
   if (h === "memo" && m === "alarm") return "silent";
   return m;
 }
@@ -4941,7 +4968,7 @@ async function gaSchedule() {
   const add = Object.entries(want).filter(([id, w]) => !st[id] || sig(st[id]) !== sig(w));
   if (add.length) {
     await ensureNative();
-    const ch = mode === "silent" ? SILENT_CHANNEL : mode === "alarm" ? alarmChannel() : memoChannel();
+    const ch = modeChannel(mode, mode === "alarm");
     await ensureChannel(ch);
     try {
       await LN.schedule({ notifications: add.map(([id, w]) => ({ id: w.nid, title: "🗓️ " + w.t, body: "Google Calendar · " + w.w,
@@ -5129,6 +5156,10 @@ async function wipeLocalData() {
 //  La fiecare versiune nouă se adaugă un rând SUS în CHANGELOG.
 // ====================================================================
 const CHANGELOG = [
+  ["v6.3", "15.12.2026", [
+    "📳 Setări → Alarme și notificări → „Pe acest dispozitiv apar / sună”: opțiune nouă „Doar vibrează (fără sunet)”. Alarmele și memento-urile apar sus pe ecran și vibrează, fără sunet; pe ceasul conectat apar și vibrează și acolo.",
+    "Are nevoie de APK-ul nou. Până îl instalezi, la această opțiune apar doar ca iconiță."
+  ]],
   ["v6.2", "15.12.2026", [
     "⏰ Când sună o alarmă sau un memento, notificarea are 3 butoane: „Amână 5 min”, „1 oră” și „Mâine (24 h)”. Apar și pe ceasul conectat prin Bluetooth.",
     "„✔ Gata” e în cardul care se deschide când atingi notificarea (Android permite cel mult 3 butoane pe o notificare). În card sunt și cele 3 amânări.",
