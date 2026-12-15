@@ -2405,7 +2405,10 @@ async function ensureNative() {
   nativeReady = true;
   await ensureChannel(alarmChannel());
   await ensureChannel(memoChannel());
-  try { await LN.registerActionTypes({ types: [{ id: "MEMENTO", actions: [{ id: "snooze", title: "Amână 5 min" }, { id: "done", title: "Gata" }] }] }); } catch (e) {}
+  // v6.2: Android permite cel mult 3 butoane pe o notificare (apar și pe ceas) → cele 3 amânări;
+  // „✔ Gata” e în cardul care se deschide când atingi notificarea
+  try { await LN.registerActionTypes({ types: [{ id: "MEMENTO", actions: [
+    { id: "snooze", title: "Amână 5 min" }, { id: "snooze60", title: "1 oră" }, { id: "snooze1d", title: "Mâine (24 h)" }] }] }); } catch (e) {}
   try { LN.addListener("localNotificationActionPerformed", onNotifAction); } catch (e) {}
 }
 async function scheduleNative(r, atOverride, nidOverride) {
@@ -2472,6 +2475,8 @@ function onNotifAction(ev) {
     const r = remGet().find(x => x.id === rid); if (!r) return;
     if (ev.actionId === "done") remDone(r.id);
     else if (ev.actionId === "snooze") remSnooze(r.id, 5);
+    else if (ev.actionId === "snooze60") remSnooze(r.id, 60);
+    else if (ev.actionId === "snooze1d") remSnooze(r.id, 1440);
     else if (!r.done && notifOk(r)) showRemAlert(r, false); // la cele fără sunet doar deschidem aplicația
     refresh();
   } catch (e) {}
@@ -2803,6 +2808,7 @@ async function rescheduleAll() {
 function remSnooze(id, min) {
   const l = remGet(); const r = l.find(x => x.id === id); if (!r) return;
   const at = Date.now() + min * 60000;
+  flash("⏰ Amânat până " + (min >= 1440 ? "mâine, " : "la ") + fmtDT(at));
   if (r.repeat) { removeDeliveredFor(r); scheduleNative(r, at, r.nid + 1); return; }
   r.due = at; r.fired = false; r.done = false; remSet(l);
   cancelNative(r).then(() => scheduleNative(r));
@@ -3881,7 +3887,7 @@ function renderSettings() {
   if (isNative) gcRenderCals(); else bkRender();
   syncRender(); syncEnsure();
 }
-const APP_VER = "v6.1 · 14.12.2026";
+const APP_VER = "v6.2 · 15.12.2026";
 async function sndChanged() {
   lsSetRaw("sndAlarm", byId("sndAlarm").value);
   lsSetRaw("sndLen", byId("sndLen").value);
@@ -4089,7 +4095,8 @@ function showToast(r, late) {
     isG ? (r.loc ? el("small", { text: "📍 " + r.loc }) : "") : el("div", { class: "row" }, [
       el("button", { class: "doneBtn", text: "✔ Gata", onclick: () => close(() => remDone(r.id)) }),
       el("button", { text: "Amână 5 min", onclick: () => close(() => remSnooze(r.id, 5)) }),
-      el("button", { text: "Amână 1 oră", onclick: () => close(() => remSnooze(r.id, 60)) })
+      el("button", { text: "Amână 1 oră", onclick: () => close(() => remSnooze(r.id, 60)) }),
+      el("button", { text: "Mâine (24 h)", onclick: () => close(() => remSnooze(r.id, 1440)) })
     ]));
   box.prepend(card);
   if ("Notification" in window && Notification.permission === "granted") {
@@ -4149,7 +4156,8 @@ function showRemAlert(r, late) {
     el("div", {}, [
       el("button", { class: "doneBtn", text: "✔ Gata", onclick: () => close(() => remDone(r.id)) }),
       el("button", { text: "Amână 5 min", onclick: () => close(() => remSnooze(r.id, 5)) }),
-      el("button", { text: "Amână 1 oră", onclick: () => close(() => remSnooze(r.id, 60)) })
+      el("button", { text: "Amână 1 oră", onclick: () => close(() => remSnooze(r.id, 60)) }),
+      el("button", { text: "Mâine (24 h)", onclick: () => close(() => remSnooze(r.id, 1440)) })
     ]));
   box.append(card);
   remStopRing(); remRingOnce();
@@ -5121,6 +5129,11 @@ async function wipeLocalData() {
 //  La fiecare versiune nouă se adaugă un rând SUS în CHANGELOG.
 // ====================================================================
 const CHANGELOG = [
+  ["v6.2", "15.12.2026", [
+    "⏰ Când sună o alarmă sau un memento, notificarea are 3 butoane: „Amână 5 min”, „1 oră” și „Mâine (24 h)”. Apar și pe ceasul conectat prin Bluetooth.",
+    "„✔ Gata” e în cardul care se deschide când atingi notificarea (Android permite cel mult 3 butoane pe o notificare). În card sunt și cele 3 amânări.",
+    "🤖 Asistentul AI (Muse) vede acum și alarmele și memento-urile trecute (din Istoric: cele bifate „Gata” și cele care doar au sunat), nu doar pe cele viitoare."
+  ]],
   ["v6.1", "14.12.2026", [
     "🤖 Setări → „Asistent AI (Muse)”: un asistent AI (ex. Muse de la Meta) poate citi sarcinile, listele, memento-urile și alarmele și poate adăuga altele noi. Alarmele puse de el ajung imediat pe telefon și sună.",
     "Asistentul nu poate șterge și nu poate modifica nimic; nu vede zilele de naștere. Accesul se face cu o cheie generată în Planner, care se poate dezactiva oricând.",

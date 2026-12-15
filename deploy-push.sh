@@ -207,12 +207,13 @@ function apiDoc(base) {
       "/items": { get: { operationId: "listItems", summary: "List tasks/lists and mementos/alarms",
         parameters: [
           { name: "kind", in: "query", schema: { type: "string", enum: ["all", "reminders", "tasks"], default: "all" } },
-          { name: "from", in: "query", description: "Mementos/alarms from this date (YYYY-MM-DD). Default: today.", schema: { type: "string" } },
+          { name: "from", in: "query", description: "Mementos/alarms from this date (YYYY-MM-DD). Default: upcoming from today; past ones: no limit.", schema: { type: "string" } },
           { name: "to", in: "query", description: "Mementos/alarms up to this date inclusive (YYYY-MM-DD). Default: no limit.", schema: { type: "string" } },
+          { name: "past", in: "query", description: "Past mementos/alarms (already rang; from history, newest first, in 'past_reminders'): yes = include (default), no = only upcoming, only = only past.", schema: { type: "string", enum: ["yes", "no", "only"], default: "yes" } },
           { name: "q", in: "query", description: "Only items containing all these words (accents ignored).", schema: { type: "string" } },
           { name: "folder", in: "query", description: "Only items in this folder (name).", schema: { type: "string" } },
           { name: "limit", in: "query", schema: { type: "integer", default: 100, maximum: 500 } }],
-        responses: { 200: { description: "{ now, reminders: [...], tasks: [...] } sorted by time" } } } },
+        responses: { 200: { description: "{ now, reminders: [upcoming, soonest first], past_reminders: [already rang, newest first, status done|rang_not_marked_done], tasks: [...] }" } } } },
       "/folders": { get: { operationId: "listFolders", summary: "Folder names", responses: { 200: { description: "{ folders: [{ name, used_for }] }" } } } },
       "/reminders": { post: { operationId: "addReminder", summary: "Add a memento (notification) or an alarm (rings)",
         requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["text", "when"], properties: {
@@ -243,8 +244,9 @@ function helpText(base) {
     "  Setari → 🤖 Asistent AI (Muse) → Genereaza cheie. Se poate dezactiva oricand de acolo.",
     "Toate orele sunt ora Romaniei (Europe/Bucharest). Textele sunt de obicei in romana.",
     "",
-    "GET  /items?kind=all|reminders|tasks&from=YYYY-MM-DD&to=YYYY-MM-DD&q=cuvinte&folder=Nume&limit=100",
-    "     sarcinile/listele si memento-urile/alarmele (implicit de azi incolo), ordonate dupa ora",
+    "GET  /items?kind=all|reminders|tasks&from=YYYY-MM-DD&to=YYYY-MM-DD&past=yes|no|only&q=cuvinte&folder=Nume&limit=100",
+    "     sarcinile/listele, memento-urile/alarmele viitoare (reminders, de azi incolo) si cele trecute",
+    "     (past_reminders, din istoric, cele mai noi primele; status done = bifat Gata, rang_not_marked_done = a sunat)",
     "GET  /folders",
     "POST /reminders  {\"text\":\"Programare dentist\",\"when\":\"2026-12-15T10:00\",\"type\":\"memento|alarm\",\"repeat\":\"none|daily|weekly|monthly|yearly\",\"folder\":\"Optional\"}",
     "     alarma / memento-ul ajunge in cateva secunde pe telefoanele utilizatorului si suna acolo",
@@ -281,17 +283,30 @@ exports.plannerApi = onRequest({ region: REGION, invoker: "public", maxInstances
       const today = parts(now), from = fp ? fp.ms : localMs(today.y, today.mo, today.d, 0, 0);
       const to = tp ? (tp.hasTime ? tp.ms : addPeriod(tp.ms, "daily") - 1) : Infinity;
       const q = words(req.query.q), lim = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 500);
-      const all = await loadAll(uid, ["reminders", "tasks", "folders"]), folders = all.folders;
+      // v6.2: si cele trecute (istoricul memento-urilor/alarmelor): past=yes (implicit) | no | only
+      const past = req.query.past === "no" ? "no" : req.query.past === "only" ? "only" : "yes";
+      const all = await loadAll(uid, ["reminders", "tasks", "folders"].concat(kind !== "tasks" && past !== "no" ? ["remHistory"] : [])), folders = all.folders;
       const fId = req.query.folder ? (folders.find((f) => norm(f.name).trim() === norm(req.query.folder).trim()) || { id: "-" }).id : null;
       const okText = (t, extra) => { const w = words(t + " " + (extra || "")); return q.every((x) => w.some((y) => y.startsWith(x))); };
       const out = { now: fmtLocal(now), timezone: TZ };
-      if (kind !== "tasks") {
+      if (kind !== "tasks" && past !== "no") {
+        // trecutele: din istoric, cele mai noi primele; fara anunturile automate „⏳ Mai sunt N zile”
+        const pFrom = fp ? fp.ms : -Infinity, pTo = Math.min(to, now);
+        out.past_reminders = (all.remHistory || [])
+          .filter((h) => h.status === "done" || h.status === "expired")
+          .filter((h) => !/^\s*⏳/.test(h.text || "") && h.due >= pFrom && h.due <= pTo && (fId == null || h.cat === fId) && okText(h.text))
+          .sort((a, b) => b.due - a.due).slice(0, lim)
+          .map((h) => ({ id: String(h.id), kind: "past_reminder", type: h.type === "alarm" ? "alarm" : "memento", text: h.text,
+            when: fmtLocal(h.due), when_iso: isoLocal(h.due), repeat: h.repeat || "none", folder: folderName(folders, h.cat),
+            status: h.status === "done" ? "done" : "rang_not_marked_done" }));
+      }
+      if (kind !== "tasks" && past !== "only") {
         out.reminders = all.reminders
           .filter((r) => !r.bday && !r.series && !r.kwOf && !r.done && (fId == null || r.cat === fId) && okText(r.text))
           .map((r) => [nextAt(r, from), r]).filter(([t]) => t >= from && t <= to)
           .sort((a, b) => a[0] - b[0]).slice(0, lim).map(([, r]) => showReminder(r, folders, from));
       }
-      if (kind !== "reminders") {
+      if (kind !== "reminders" && past !== "only") {
         out.tasks = all.tasks.filter((t) => !t.done && (fId == null || t.cat === fId) && okText(t.text, (t.list || []).map((x) => x.t).join(" ")))
           .slice(0, lim).map((t) => showTask(t, folders));
       }
